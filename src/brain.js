@@ -21,6 +21,9 @@ const MAX_ISSUE_LENGTH = 240;
 const MAX_AMOUNT_CENTS = 100_000_000;
 const TICKET_PATTERN = /^FF-(\d{1,6})$/i;
 const MONEY_PATTERN = /^\$?((?:\d{1,3}(?:,\d{3})+|\d+))(?:\.(\d{1,2}))?$/;
+const MAX_PHOTOS = 10;
+const PHOTO_ID_PATTERN = /^[A-Za-z0-9._:-]{1,120}$/;
+const PHOTO_MIME_PATTERN = /^image\/[a-z0-9.+-]{1,60}$/;
 
 export const JOB_EXAMPLE = 'JOB: Jane Doe, brake pads grinding, high';
 export const NATURAL_JOB_EXAMPLE = 'Mrs Ada brought Camry, brake pads noisy, urgent';
@@ -67,6 +70,102 @@ export function formatMoney(cents, currencyCode = 'USD') {
   return formatMoneyForCurrency(cents, currencyCode);
 }
 
+function sanitizePhoto(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const photo = {};
+  const isWhatsapp = raw.kind === 'image'
+    || typeof raw.media_id === 'string'
+    || typeof raw.availability === 'string';
+
+  if (isWhatsapp) {
+    if (raw.kind === 'image') photo.kind = 'image';
+    if (typeof raw.media_id === 'string' && PHOTO_ID_PATTERN.test(raw.media_id.trim())) {
+      photo.media_id = raw.media_id.trim();
+    }
+    if (typeof raw.caption === 'string') {
+      const caption = raw.caption.trim().slice(0, 1024);
+      if (caption) photo.caption = caption;
+    }
+    if (typeof raw.availability === 'string') {
+      const availability = raw.availability.trim().toLowerCase().slice(0, 40);
+      if (availability) photo.availability = availability;
+    }
+    const receivedAtRaw = typeof raw.receivedAt === 'string'
+      ? raw.receivedAt
+      : (typeof raw.received_at === 'string' ? raw.received_at : null);
+    if (receivedAtRaw && !Number.isNaN(Date.parse(receivedAtRaw))) {
+      photo.receivedAt = new Date(receivedAtRaw).toISOString();
+    }
+    return photo;
+  }
+
+  if (typeof raw.id === 'string' && PHOTO_ID_PATTERN.test(raw.id.trim())) {
+    photo.id = raw.id.trim();
+  }
+  if (typeof raw.filename === 'string') {
+    const filename = raw.filename.trim();
+    if (filename && filename.length <= 240 && !/[\u0000-\u001f\u007f]/.test(filename)) {
+      photo.filename = filename;
+    }
+  }
+  if (typeof raw.mime_type === 'string') {
+    const mimeType = raw.mime_type.trim().toLowerCase();
+    if (PHOTO_MIME_PATTERN.test(mimeType)) photo.mime_type = mimeType;
+  }
+  return photo;
+}
+
+function sanitizePhotos(rawPhotos) {
+  if (!Array.isArray(rawPhotos)) return [];
+  const photos = [];
+  for (const raw of rawPhotos) {
+    if (photos.length >= MAX_PHOTOS) break;
+    const photo = sanitizePhoto(raw);
+    if (photo) photos.push(photo);
+  }
+  return photos;
+}
+
+function isPhotoUnavailable(photo) {
+  if (!photo || typeof photo.availability !== 'string') return false;
+  return photo.availability.trim().toLowerCase() !== 'available';
+}
+
+function photoCounts(photos) {
+  const list = Array.isArray(photos) ? photos : [];
+  let unavailable = 0;
+  for (const photo of list) {
+    if (isPhotoUnavailable(photo)) unavailable += 1;
+  }
+  return { total: list.length, unavailable };
+}
+
+function formatPhotoLine(photos) {
+  const { total, unavailable } = photoCounts(photos);
+  return `Photos: ${total}${unavailable > 0 ? ` (${unavailable} unavailable)` : ''}`;
+}
+
+function buildPhotoClarificationReply(pendingPhotos) {
+  const { total, unavailable } = photoCounts(pendingPhotos);
+  let lead;
+  if (total === 1 && unavailable === 1) {
+    lead = 'Photo received, but it is unavailable (Linq could not capture it) - saved for your next job.';
+  } else if (total === 1) {
+    lead = 'Photo received - saved for your next job.';
+  } else {
+    lead = `Photos received (${total}${unavailable > 0 ? `, ${unavailable} unavailable` : ''}) - saved for your next job.`;
+  }
+  return [
+    lead,
+    'It will attach to the next job you create from this number.',
+    'Who is the customer, and what is the issue?',
+    'Send both in one message, for example:',
+    NATURAL_JOB_EXAMPLE,
+    `Or use: ${JOB_EXAMPLE}`,
+    'No job was created yet, and no diagnosis is made from photos.',
+  ].join('\n');
+}
+
 export function parseAmountToCents(raw) {
   if (typeof raw !== 'string') return null;
   const match = MONEY_PATTERN.exec(raw.trim());
@@ -111,6 +210,7 @@ function buildStatusReply(job, currencyCode) {
     `Customer: ${job.customer}`,
     `Issue: ${job.issue}`,
     `Urgency: ${job.urgency}`,
+    formatPhotoLine(job.photos),
     `Quote: ${job.quote ? formatMoney(job.quote.amountCents, currencyCode) : 'not set'}`,
     'History:',
     ...job.history.map((entry) => `- ${formatTimestamp(entry.at)} - ${historyNote(entry, currencyCode)} [${entry.status}]`),
@@ -140,6 +240,7 @@ function buildCompletionBody(job, currencyCode) {
     `Customer: ${job.customer}`,
     `Issue: ${job.issue}`,
     `Urgency: ${job.urgency}`,
+    formatPhotoLine(job.photos),
     `Quote: ${formatMoney(job.quote.amountCents, currencyCode)}`,
     `Completed: ${formatTimestamp(job.doneAt)}`,
     `Next: collect payment, then send PAID ${job.id}. Payment is not recorded yet.`,
@@ -232,6 +333,7 @@ function deserializeJob(raw) {
     paidAt: typeof raw.paidAt === 'string' && !Number.isNaN(Date.parse(raw.paidAt)) ? raw.paidAt : null,
     createdAt,
     updatedAt,
+    photos: sanitizePhotos(raw.photos),
     history,
   };
 }
@@ -268,6 +370,7 @@ function deserializeWorkspace(raw) {
     nextTicket: Math.max(1, nextTicket),
     jobs,
     currency,
+    pendingPhotos: sanitizePhotos(data.pendingPhotos),
   };
 }
 
@@ -309,6 +412,7 @@ export class FixFlowBrain {
       nextTicket: workspace.nextTicket,
       currency: workspace.currency || null,
       jobs: [...workspace.jobs.values()].map((job) => structuredClone(job)),
+      pendingPhotos: structuredClone(workspace.pendingPhotos || []),
     };
   }
 
@@ -336,7 +440,7 @@ export class FixFlowBrain {
   _workspace(senderKey) {
     let workspace = this.workspaces.get(senderKey);
     if (!workspace) {
-      workspace = { nextTicket: 1, jobs: new Map(), currency: null };
+      workspace = { nextTicket: 1, jobs: new Map(), currency: null, pendingPhotos: [] };
       this.workspaces.set(senderKey, workspace);
     }
     return workspace;
@@ -386,11 +490,22 @@ export class FixFlowBrain {
     return { ticketId, job };
   }
 
-  respond(sender, input) {
+  respond(sender, input, options = {}) {
     const senderKey = normalizeSender(sender);
     if (!senderKey) return this._result('error', UNKNOWN_INPUT_REPLY);
 
     const text = typeof input === 'string' ? input.replace(/\s+/g, ' ').trim() : '';
+    const incomingPhotos = sanitizePhotos(options?.photos);
+    if (incomingPhotos.length > 0) {
+      const workspace = this._workspace(senderKey);
+      workspace.pendingPhotos = sanitizePhotos([...(workspace.pendingPhotos || []), ...incomingPhotos]);
+      if (!text) {
+        return this._result(
+          'photo_needs_details',
+          buildPhotoClarificationReply(workspace.pendingPhotos),
+        );
+      }
+    }
     if (!text) return this._result('unknown', UNKNOWN_INPUT_REPLY);
 
     const upper = text.toUpperCase();
@@ -493,6 +608,7 @@ export class FixFlowBrain {
     const workspace = this._workspace(senderKey);
     const ticketId = `FF-${String(workspace.nextTicket).padStart(3, '0')}`;
     workspace.nextTicket += 1;
+    const attachedPhotos = Array.isArray(workspace.pendingPhotos) ? workspace.pendingPhotos.splice(0) : [];
 
     const at = this._nowIso();
     const job = {
@@ -506,6 +622,7 @@ export class FixFlowBrain {
       paidAt: null,
       createdAt: at,
       updatedAt: at,
+      photos: attachedPhotos,
       history: [{ at, type: 'created', status: 'NEW', note: 'Created' }],
     };
     workspace.jobs.set(ticketId, job);
@@ -513,17 +630,18 @@ export class FixFlowBrain {
     const urgencyLine = urgencyDefaulted
       ? `Urgency: ${urgency} (defaulted - include low, normal, high, or urgent)`
       : `Urgency: ${urgency}`;
+    const lines = [
+      `Job ${ticketId} created - status NEW.`,
+      `Customer: ${customer}`,
+      `Issue: ${issue}`,
+      urgencyLine,
+    ];
+    if (attachedPhotos.length > 0) lines.push(formatPhotoLine(attachedPhotos));
+    lines.push('', `Add a quote with: QUOTE ${ticketId} 250`);
     return {
       ticketId,
       job,
-      reply: [
-        `Job ${ticketId} created - status NEW.`,
-        `Customer: ${customer}`,
-        `Issue: ${issue}`,
-        urgencyLine,
-        '',
-        `Add a quote with: QUOTE ${ticketId} 250`,
-      ].join('\n'),
+      reply: lines.join('\n'),
     };
   }
 
@@ -861,7 +979,7 @@ export class FixFlowBrain {
       const quote = job.quote
         ? formatMoney(job.quote.amountCents, this._currencyFor(senderKey))
         : 'quote: not set';
-      return `${job.id} | ${job.status} | ${job.customer} | ${quote} | ${job.issue} [${job.urgency}]`;
+      return `${job.id} | ${job.status} | ${job.customer} | ${quote} | ${job.issue} [${job.urgency}] | ${formatPhotoLine(job.photos)}`;
     });
 
     return this._result(

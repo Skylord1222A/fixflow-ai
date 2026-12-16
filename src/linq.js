@@ -63,6 +63,25 @@ export function createLinqClient({
   };
 }
 
+function normalizeImageMediaPart(part) {
+  if (!part || part.type !== 'media') return null;
+  if (typeof part.mime_type !== 'string' || !/^image\//i.test(part.mime_type.trim())) return null;
+
+  const photo = {};
+  if (typeof part.id === 'string') {
+    const id = part.id.trim();
+    if (id && id.length <= 120 && /^[A-Za-z0-9._:-]+$/.test(id)) photo.id = id;
+  }
+  if (typeof part.filename === 'string') {
+    const filename = part.filename.trim();
+    if (filename && filename.length <= 240 && !/[\u0000-\u001f\u007f]/.test(filename)) {
+      photo.filename = filename;
+    }
+  }
+  photo.mime_type = part.mime_type.trim().toLowerCase().slice(0, 80);
+  return photo;
+}
+
 export function extractMessageReceived(event) {
   if (!event || typeof event !== 'object' || event.event_type !== 'message.received') return null;
   const data = event.data;
@@ -75,6 +94,7 @@ export function extractMessageReceived(event) {
     .filter((part) => part && part.type === 'text' && typeof part.value === 'string')
     .map((part) => part.value)
     .join('\n');
+  const photos = parts.map(normalizeImageMediaPart).filter(Boolean);
 
   const chatId = legacy ? data.chat_id : data.chat?.id;
   const sender = legacy ? data.from ?? data.from_handle?.handle : data.sender_handle?.handle;
@@ -87,7 +107,7 @@ export function extractMessageReceived(event) {
     : data.direction === 'outbound' || data.sender_handle?.is_me === true;
   const messageId = typeof message?.id === 'string' ? message.id : null;
 
-  return {
+  const extracted = {
     chatId: typeof chatId === 'string' && chatId ? chatId : null,
     sender: typeof sender === 'string' && sender ? sender : null,
     botNumber: typeof botNumber === 'string' && botNumber ? botNumber : null,
@@ -96,4 +116,6 @@ export function extractMessageReceived(event) {
     isFromMe,
     messageId,
   };
+  if (photos.length > 0) extracted.photos = photos;
+  return extracted;
 }

@@ -69,18 +69,62 @@ export function whatsappSenderKey(customer, customerKind) {
   return `whatsapp:${value}`;
 }
 
-export function extractWhatsappMessageReceived(event) {
+function isInboundImagePart(part) {
+  return Boolean(part && part.type === 'media' && part.kind === 'image');
+}
+
+function normalizeWhatsappImagePart(part, receivedAt) {
+  const photo = { kind: 'image' };
+  if (typeof part.media_id === 'string') {
+    const mediaId = part.media_id.trim();
+    if (mediaId && mediaId.length <= 120 && /^[A-Za-z0-9._:-]+$/.test(mediaId)) {
+      photo.media_id = mediaId;
+    }
+  }
+  if (typeof part.caption === 'string') {
+    const caption = part.caption.trim().slice(0, 1024);
+    if (caption) photo.caption = caption;
+  }
+  let availability = 'available';
+  if (typeof part.availability === 'string' && part.availability.trim()) {
+    availability = part.availability.trim().toLowerCase().slice(0, 40);
+  } else if (
+    typeof part.unavailable_reason === 'string'
+    && ['timed_out', 'capture_failed', 'expired'].includes(part.unavailable_reason.trim().toLowerCase())
+  ) {
+    availability = 'unavailable';
+  }
+  photo.availability = availability;
+  if (receivedAt) photo.receivedAt = receivedAt;
+  return photo;
+}
+
+export function extractWhatsappMessageReceived(event, options = {}) {
   if (!event || typeof event !== 'object' || event.type !== 'message.received') return null;
   const data = event.data;
   if (!data || typeof data !== 'object') return null;
   const message = data.message;
   if (!message || typeof message !== 'object') return null;
 
+  let receivedAt = null;
+  if (typeof options.receivedAt === 'string' && !Number.isNaN(Date.parse(options.receivedAt))) {
+    receivedAt = new Date(options.receivedAt).toISOString();
+  }
+
   const parts = Array.isArray(message.parts) ? message.parts : [];
-  const text = parts
-    .filter((part) => part && part.type === 'text' && typeof part.body === 'string')
-    .map((part) => part.body)
-    .join('\n');
+  const textBlocks = [];
+  const photos = [];
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.type === 'text' && typeof part.body === 'string') {
+      textBlocks.push(part.body);
+      continue;
+    }
+    if (!isInboundImagePart(part)) continue;
+    if (typeof part.caption === 'string') textBlocks.push(part.caption);
+    photos.push(normalizeWhatsappImagePart(part, receivedAt));
+  }
+  const text = textBlocks.join('\n');
 
   const chatId = typeof data.chat_id === 'string' && data.chat_id ? data.chat_id : null;
   const customer = typeof data.customer === 'string' && data.customer ? data.customer : null;
@@ -88,7 +132,7 @@ export function extractWhatsappMessageReceived(event) {
     ? data.customer_kind
     : null;
 
-  return {
+  const extracted = {
     chatId,
     customer,
     customerKind,
@@ -97,4 +141,6 @@ export function extractWhatsappMessageReceived(event) {
     messageId: typeof message.id === 'string' && message.id ? message.id : null,
     botNumber: typeof message.from === 'string' && message.from ? message.from : null,
   };
+  if (photos.length > 0) extracted.photos = photos;
+  return extracted;
 }

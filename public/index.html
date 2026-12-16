@@ -121,7 +121,7 @@
           <article class="feature-card">
             <span class="feature-num">02</span>
             <h3>Create the job</h3>
-            <p>Text plain English like <code>Mrs Ada brought Camry, brake pads noisy, urgent</code> or the command <code>JOB: customer, issue, urgency</code>. Either opens ticket <code>FF-001</code> with status <code>NEW</code>. Each sender gets their own ticket counter.</p>
+            <p>Text plain English like <code>Mrs Ada brought Camry, brake pads noisy, urgent</code> or the command <code>JOB: customer, issue, urgency</code>. Either opens ticket <code>FF-001</code> with status <code>NEW</code>. Each sender gets their own ticket counter. Attach a photo with a natural-language caption and FixFlow stores photo metadata and count on the job - the image alone asks who the customer is and what the issue is, then attaches to the next job from that number. No diagnosis is made from photos.</p>
           </article>
           <article class="feature-card">
             <span class="feature-num">03</span>
@@ -168,11 +168,11 @@
             </div>
             <div class="command-row" role="row">
               <code role="cell">STATUS FF-001</code>
-              <span role="cell">Shows status, customer, issue, urgency, quote, and the full history</span>
+              <span role="cell">Shows status, customer, issue, urgency, photo count (<code>Photos: n</code>), quote, and the full history</span>
             </div>
             <div class="command-row" role="row">
               <code role="cell">DONE FF-001</code>
-              <span role="cell">Requires a quote first. Marks the job <code>DONE</code> and returns a completion report</span>
+              <span role="cell">Requires a quote first. Marks the job <code>DONE</code> and returns a completion report with <code>Photos: n</code></span>
             </div>
             <div class="command-row" role="row">
               <code role="cell">PAID FF-001</code>
@@ -180,7 +180,15 @@
             </div>
             <div class="command-row" role="row">
               <code role="cell">LIST</code>
-              <span role="cell">Lists your open jobs (everything not yet <code>PAID</code>) with status, customer, quote, and urgency</span>
+              <span role="cell">Lists your open jobs (everything not yet <code>PAID</code>) with status, customer, quote, urgency, and <code>Photos: n</code></span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">Photo + caption: Mrs Ada brought Camry, brake pads noisy, urgent</code>
+              <span role="cell">Image intake on iMessage and WhatsApp. A photo with a natural-job caption creates the ticket with <code>Photos: 1</code>. WhatsApp stores only <code>media_id</code>, <code>kind</code>, <code>caption</code>, <code>availability</code>, and receive time; iMessage stores only <code>id</code>, <code>filename</code>, <code>mime_type</code>. Media URLs are never stored or returned, unavailable photos still create the job from the caption and show <code>(1 unavailable)</code>, and no diagnosis is claimed</span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">Photo with no caption</code>
+              <span role="cell">Asks who the customer is and what the issue is without creating a job. Once you send the details, the pending photo attaches to the next job created from the same sender</span>
             </div>
             <div class="command-row" role="row">
               <code role="cell">Mrs Ada brought Camry, brake pads noisy, urgent</code>
@@ -208,6 +216,7 @@
               <li><strong>Per-sender state.</strong> Your tickets, quote, and history are scoped to your number. Another shop texting FixFlow has a separate workspace.</li>
               <li><strong>Durable when configured.</strong> With Supabase credentials set, jobs, currency, history, and recent turns are saved and restored after restarts or redeploys. Without storage, FixFlow runs honestly in memory and reports <code>durable: false</code> on <code>/api/health</code>.</li>
               <li><strong>Duplicate-safe webhooks.</strong> Redelivered Linq events are deduplicated by <code>event_id</code>, so a retry never creates a second job.</li>
+              <li><strong>Photos are references only.</strong> Only safe attachment metadata and counts are stored in the workspace: WhatsApp <code>media_id</code>, <code>kind</code>, <code>caption</code>, <code>availability</code>, receive time; iMessage <code>id</code>, <code>filename</code>, <code>mime_type</code>. Media URLs from Linq are dropped and never downloaded, persisted, logged, or returned; unavailable photos are counted honestly, and FixFlow never diagnoses from a photo.</li>
               <li><strong>Private by default.</strong> Phone numbers and emails are redacted from the public turns feed and never logged raw.</li>
             </ul>
           </aside>
@@ -220,7 +229,7 @@
         <div class="section-head">
           <p class="kicker">LIVE WEB TESTER</p>
           <h2>Text the brain from your browser.</h2>
-          <p class="section-lede">This posts to <code>POST /api/brain</code> and runs the exact same deterministic brain as the SMS and WhatsApp webhooks - plain English or commands. Your demo workspace lives under a <code>web:</code> namespace, so it never touches phone-number data. Default display currency is <code>NGN</code>; use the selector to switch per demo shop. When Supabase persistence is configured, demo state and recent turns survive a restart; otherwise they reset with the server.</p>
+          <p class="section-lede">This posts to <code>POST /api/brain</code> and runs the exact same deterministic brain as the SMS and WhatsApp webhooks - plain English or commands. Your demo workspace lives under a <code>web:</code> namespace, so it never touches phone-number data. Default display currency is <code>NGN</code>; use the selector to switch per demo shop. The optional mock photo count tests image-style messages without uploading anything: choose 1 photo with a natural-job caption, or 1 photo with an empty message to see the clarify-then-attach flow. When Supabase persistence is configured, demo state, photo metadata, and recent turns survive a restart; otherwise they reset with the server.</p>
         </div>
 
         <div class="tester-grid">
@@ -240,6 +249,14 @@
                     <option value="GHS">GHS</option>
                     <option value="KES">KES</option>
                     <option value="ZAR">ZAR</option>
+                  </select>
+                </label>
+                <label class="currency-field" for="tester-photos">
+                  <span>Mock photos</span>
+                  <select id="tester-photos" class="currency-select" aria-label="Mock photo count for the next message">
+                    <option value="0" selected>0 (text only)</option>
+                    <option value="1">1 photo</option>
+                    <option value="2">2 photos</option>
                   </select>
                 </label>
                 <button type="button" id="reset-demo" class="ghost-button">New demo shop</button>
@@ -268,7 +285,7 @@
 
             <form id="tester-form" class="tester-form" autocomplete="off">
               <label class="sr-only" for="tester-input">Message to FixFlow AI</label>
-              <input id="tester-input" name="message" type="text" maxlength="1000" placeholder="Type plain English or a command, e.g. START" value="START" spellcheck="false" autocapitalize="characters" required>
+              <input id="tester-input" name="message" type="text" maxlength="1000" placeholder="Type plain English or a command, e.g. START" value="START" spellcheck="false" autocapitalize="characters">
               <button type="submit" id="send-button" class="send-button">Send</button>
             </form>
             <p id="tester-error" class="tester-error" role="alert" hidden></p>
@@ -279,7 +296,7 @@
             <div class="side-card">
               <h3>What this talks to</h3>
               <ul class="side-list">
-                <li><code>POST /api/brain</code> - same deterministic brain as SMS and WhatsApp (plain English and commands)</li>
+                <li><code>POST /api/brain</code> - same deterministic brain as SMS and WhatsApp (plain English and commands), plus optional <code>photos</code> count mock (0-4)</li>
                 <li><code>GET /api/turns</code> - last 5 turns, phone numbers and emails redacted</li>
                 <li><code>GET /api/health</code> - integration flags plus persistence backend, durability flag, and status, no secrets</li>
                 <li><code>POST /webhook</code> - Linq iMessage/SMS/RCS events, Standard Webhooks verified</li>
@@ -310,7 +327,7 @@
         <span class="footer-brand">FixFlow AI</span>
         <p class="footer-note">Deterministic text-to-job workbench for service shops. Built for the Linq Merry Shipmas track.</p>
       </div>
-      <p class="footer-meta">&copy; __YEAR__ FixFlow AI - local v3 - durable with Supabase, honest memory fallback</p>
+      <p class="footer-meta">&copy; __YEAR__ FixFlow AI - local v4 - durable with Supabase, honest memory fallback, metadata-only photo counts</p>
     </div>
   </footer>
 </body>

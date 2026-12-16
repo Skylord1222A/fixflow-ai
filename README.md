@@ -2,7 +2,7 @@
 
 Text-to-job workbench for service shops (mechanics, electricians, plumbers). Shop owners run jobs over iMessage, RCS, or SMS - plus a WhatsApp sandbox channel sharing the same brain and state - with no app and no login. FixFlow AI replies in the same thread, typically in seconds, and never invents a confirmation or a payment.
 
-Built for the Linq **Merry Shipmas** track. Deterministic brain, zero runtime dependencies, and a Render Free web service Blueprint for public deployment. **v2** adds per-sender currency detection/overrides and the WhatsApp sandbox channel. **v3** adds durable persistence via Supabase Free Postgres (with honest memory fallback) and deterministic plain-English intake alongside the existing commands, without changing the live iMessage/SMS/RCS flow.
+Built for the Linq **Merry Shipmas** track. Deterministic brain, zero runtime dependencies, and a Render Free web service Blueprint for public deployment. **v2** adds per-sender currency detection/overrides and the WhatsApp sandbox channel. **v3** adds durable persistence via Supabase Free Postgres (with honest memory fallback) and deterministic plain-English intake alongside the existing commands, without changing the live iMessage/SMS/RCS flow. **v4** adds metadata-only image intake on iMessage/SMS/RCS and WhatsApp: photo count + attachment reference on jobs, pending-photo attach for an image sent alone, `Photos: n` on `STATUS`/`LIST`/`DONE`, and an optional mock photo count in the web tester. No media URLs are stored or exposed, and no diagnosis is made from photos.
 
 ## Run locally
 
@@ -21,7 +21,7 @@ Copy `.env.example` to `.env` and fill in your own values when you have a Linq s
 
 ## What works without any Linq credentials
 
-- `GET /` - public companion page, zero login wall, SMS START button above the fold (placeholder until `LINQ_SMS_NUMBER` is set), and a web tester with an NGN-default currency selector.
+- `GET /` - public companion page, zero login wall, SMS START button above the fold (placeholder until `LINQ_SMS_NUMBER` is set), and a web tester with an NGN-default currency selector plus an optional mock photo count (no upload).
 - `GET /api/health` - 200 JSON with integration flags plus a safe `persistence` status object (no secrets, no phone numbers).
 - `GET /api/turns` - last 5 turns with phone numbers and emails redacted.
 - `POST /api/brain` - web tester that runs the exact same deterministic brain as SMS and WhatsApp.
@@ -67,10 +67,10 @@ Commands are case-insensitive. Whitespace is collapsed. Tickets are `FF-001`, `F
 | `START` | Welcome + example (`JOB: Jane Doe, brake pads grinding, high`) + command list, including the active currency |
 | `JOB: <customer>, <issue>, <urgency>` | Creates next ticket as `NEW`. Urgency: `low`, `normal`, `high`, `urgent` |
 | `QUOTE FF-001 <amount>` | Records quote in the sender's currency, status `QUOTED`, returns customer-ready quote text. Allowed in `NEW` or `QUOTED` (revision); rejected after `DONE`/`PAID` |
-| `STATUS FF-001` | Status, customer, issue, urgency, quote, history trail |
-| `DONE FF-001` | Requires a quote first. Sets `DONE`, returns completion report; states payment is not recorded yet |
+| `STATUS FF-001` | Status, customer, issue, urgency, `Photos: n`, quote, history trail |
+| `DONE FF-001` | Requires a quote first. Sets `DONE`, returns completion report with `Photos: n`; states payment is not recorded yet |
 | `PAID FF-001` | Requires `DONE` first. Sets `PAID`, returns receipt text. Repeated `PAID` returns the receipt without recording a second payment |
-| `LIST` | Open jobs (everything not `PAID`) for that sender only, quotes in the sender's currency |
+| `LIST` | Open jobs (everything not `PAID`) for that sender only, quotes in the sender's currency, and `Photos: n` on each line |
 | `CURRENCY NGN` / `CURRENCY USD` | Sets a per-sender display currency override (`NGN`, `USD`, `GBP`, `GHS`, `KES`, `ZAR` supported) |
 | plain English (see below) | Natural job, quote, done, and paid intake using the same state machine and guards |
 | anything else | Helpful error with an example; no state change |
@@ -96,11 +96,34 @@ Honesty rules:
 - Ambiguous customer (for example two jobs for `Mrs Ada`) -> `customer_ambiguous` lists the matching tickets and asks for the ticket command (`QUOTE FF-001 45000`). No job is guessed or mutated. Matching ignores titles such as `Mr`/`Mrs` and supports partial names; among multiple matches it prefers a single non-`PAID` active job.
 - Explicit commands (`START`, `JOB:`, `QUOTE FF-...`, `STATUS`, `DONE`, `PAID`, `LIST`, `CURRENCY`) are still routed first and unchanged.
 
+## Image intake (v4)
+
+Attachment fields were read from the Linq docs before coding: iMessage `/channel/imessage/guides/messaging/attachments` and `/guides/webhooks/events`, and WhatsApp `/channel/whatsapp/guides/messaging/attachments`, `/guides/messaging/message-types`, `/guides/messaging/sending-messages`, and `GET /v1/parts/media`. Only documented fields are read.
+
+| Channel | Exact recognized image shape | Stored metadata (Supabase workspace only) |
+| --- | --- | --- |
+| iMessage/SMS/RCS | `parts[]` entry `{ "type": "media", "id": "...", "filename": "...", "mime_type": "image/...", "url": "..." }`; job text is a separate `{ "type": "text", "value": "..." }` part (no caption field on media). Both `data.parts` and legacy `data.message.parts` are supported | `{ "id": <id>, "filename": <filename>, "mime_type": <mime_type> }` only |
+| WhatsApp sandbox | One `data.message.parts` entry `{ "type": "media", "kind": "image", "caption": "...", "media_id": "...", "url": "...", "availability": "available" }` | `{ "media_id": <media_id>, "kind": "image", "caption": <caption>, "availability": <availability>, "receivedAt": <server receive time ISO> }` only (`caption` omitted when empty) |
+
+How it behaves:
+
+- **WhatsApp image + caption:** the `caption` is the job text and runs through the existing deterministic natural-language intake. A natural-job caption creates the next ticket with `Photos: 1` and stores only the safe fields above.
+- **iMessage/SMS text + image:** the separate text part is the job text; the job attaches the photo metadata/count. Media parts never use a caption field.
+- **Image alone:** no ticket is created. FixFlow replies `Who is the customer, and what is the issue?` (`intent: "photo_needs_details"`), stores safe photo metadata in that sender's pending list (up to 10), and attaches it to the next job created by the **same sender**. Other senders have separate pending lists. Pending photos survive restart when Supabase persistence is configured.
+- **Unavailable WhatsApp photos:** `availability` values other than `available` (for example `unavailable`, `timed_out`, `capture_failed`) still keep the photo and still create the job from the caption when one is present. The photo is marked unavailable in the stored metadata and shown honestly as `Photos: n (u unavailable)` in the job-created reply, `STATUS`, `LIST`, and `DONE`. An unavailable image sent alone still asks the customer/issue question and reports the photo as unavailable.
+- **`STATUS`, `LIST`, and `DONE`** always show `Photos: n` (0 when none), adding `(u unavailable)` when one or more photos are unavailable, including completion reports for already-`DONE` jobs.
+- **No media URLs, no download:** inbound `url` values (iMessage CDN URLs and WhatsApp Bearer-authenticated attachment URLs) are dropped during extraction and never stored in workspaces or turns, returned by `/api/turns` or `STATUS`, put in replies, or logged. The webhook never downloads the image. For WhatsApp, `filename`, `mime_type`, `byte_size`, and `unavailable_reason` are not stored. Photo bytes are never uploaded or stored; replies remain text-only.
+- **No diagnosis:** FixFlow does not interpret image content and never claims a diagnosis from a photo. The clarification reply says so explicitly.
+- **Non-image media:** WhatsApp documents, audio, video, stickers, and unknown legacy part shapes are still ignored with `200 {"received":true,"ignored":"non_text_message"}` unless they also carry usable text. iMessage non-image media is ignored.
+- **Delayed webhook delivery:** Linq may hold a WhatsApp `message.received` event for up to 10 minutes while capturing the attachment, so it can arrive after later messages. FixFlow does not discard it as stale; it processes it normally and keeps existing event-id dedupe.
+- **Web tester mock:** `POST /api/brain` accepts an optional integer `photos` from `0` to `4` (default `0`). It creates metadata-only mock photos (`{ id, filename, mime_type }`) so a browser can exercise image + caption or image-only clarify without uploading anything. Invalid values return `400 {"error":"invalid_photos"}`. Image-only web turns record the safe input marker `[photo]` (or `[n photos]`).
+- **Persistence:** `jobs[].photos` and `pendingPhotos` live in the existing Supabase workspace JSONB row, so no schema change is needed.
+
 ## Persistence (v3)
 
 Render's Free web service has an ephemeral filesystem (no persistent disk on the Free plan), so a local file or SQLite database would not survive restarts or redeploys. v3 therefore uses **Supabase Free Postgres** through its PostgREST REST API with Node's built-in `fetch` - still zero runtime dependencies and no credit card.
 
-What is durable: per-sender workspaces (jobs, ticket numbering, currency override, structured history) and the last turns feed. Webhook dedupe state remains in memory (see limitations).
+What is durable: per-sender workspaces (jobs, ticket numbering, currency override, structured history, job photo metadata, and pending photo metadata) and the last turns feed. Webhook dedupe state remains in memory (see limitations).
 
 Storage choice and limits (verify current numbers on Supabase's pricing page; free-tier terms can change):
 
@@ -233,7 +256,7 @@ Both documented `message.received` shapes are extracted (see `src/linq.js`):
 - `2026-02-03`: `data.chat.id`, `data.chat.is_group`, `data.chat.owner_handle.handle`, `data.id`, `data.direction`, `data.sender_handle.handle`, `data.sender_handle.is_me`, `data.parts`, `data.service`
 - `2025-01-01` (used by `linq-team/ai-agent-example`): `data.chat_id`, `data.is_group`, `data.from`, `data.from_handle.is_me`, `data.is_from_me`, `data.message.id`, `data.message.parts`, `data.recipient_phone`, `data.recipient_handle.handle`
 
-Only `text` parts are read, joined with newlines. Media is ignored.
+Only `text` parts and documented image `media` metadata are read (photo metadata never includes `url`); other media is ignored.
 
 ### `POST /webhook/whatsapp`
 
@@ -241,7 +264,7 @@ The WhatsApp sandbox channel reuses the same deterministic brain, state machine,
 
 - Signature: same Standard Webhooks rules as `/webhook` (`webhook-id`, `webhook-timestamp`, `webhook-signature`, `whsec_...` secret from `LINQ_WHATSAPP_WEBHOOK_SECRET`, 300-second guard).
 - Event envelope read: `{id, type, timestamp, data}` where `type` must be `message.received`.
-- Inbound fields read: `data.chat_id`, `data.customer`, `data.customer_kind`, and the fresh `data.message` snapshot (`id`, `direction`, `parts`, `from`). Text parts use `{type:"text", body:"..."}`.
+- Inbound fields read: `data.chat_id`, `data.customer`, `data.customer_kind`, and the fresh `data.message` snapshot (`id`, `direction`, `parts`, `from`). Text parts use `{type:"text", body:"..."}`. A documented image is one part `{type:"media", kind:"image", caption, media_id, url, availability}`: `caption` is treated as natural-language job text, only `media_id`, `kind`, `caption`, `availability`, and server receive time are stored, `url` is dropped, and non-`available` states still create jobs from the caption with the photo marked unavailable. Only documented `type:"media", kind:"image"` parts are recognized (not arbitrary `type:"image"` shapes).
 - Outbound replies: `POST {base}/chats/{chat_id}/messages` with `Authorization: Bearer <LINQ_WHATSAPP_API_KEY>`, `Content-Type: application/json`, optional `Idempotency-Key`, and body `{"parts":[{"type":"text","body":"..."}]}`. Default base is `https://whatsapp.messages.api.linqapp.com/v1`; successful `202` JSON is returned as-is.
 
 | Condition | Status | Body |
@@ -251,7 +274,7 @@ The WhatsApp sandbox channel reuses the same deterministic brain, state machine,
 | Invalid JSON / payload | 400 | `{"error":"invalid_payload"}` |
 | Non-`message.received` event | 200 | `{"received":true,"ignored":"unsupported_event"}` |
 | Outbound (`direction: "outbound"`) message | 200 | `{"received":true,"ignored":"own_message"}` |
-| Missing/blank text (media-only etc.) | 200 | `{"received":true,"ignored":"non_text_message"}` |
+| Missing/blank text and no usable image (documents, audio, video, stickers, unknown part shapes) | 200 | `{"received":true,"ignored":"non_text_message"}` |
 | WhatsApp API key missing | 503 | `{"error":"whatsapp_not_configured"}` |
 | Processed and reply sent | 200 | `{"received":true,"duplicate":false,"intent":"..."}` |
 | Duplicate `id` already handled | 200 | `{"received":true,"duplicate":true}` |
@@ -296,8 +319,8 @@ None of the WhatsApp code has been exercised against a live Linq sandbox in this
 
 - With a valid E.164 `LINQ_SMS_NUMBER`: the hero CTA is `<a id="text-start" href="sms:+1...?&body=START" data-sms-state="live">` and the top badge reads `TEXT-TO-JOB LIVE`.
 - Without one: the CTA has `data-sms-state="pending"`, `aria-disabled="true"`, `href="#sandbox-pending"`, the label `SMS START button pending`, and a visible note that the sandbox number is pending. It never pretends to be a live SMS link.
-- The web tester uses `textContent` only, persists a random `shop-xxxx` client ID in `localStorage`, and calls `POST /api/brain`. It accepts commands and plain English, with example chips for both. Its currency selector defaults to `NGN`, persists the chosen currency locally, sends `currency` with each message, and resets to `NGN` on **New demo shop**.
-- The hero phone visual and command table show both plain-English and command examples plus currency examples (`₦250.00`, `$250.00`, `£250.00`, `GHS 250.00`, `KES 250.00`, `ZAR 250.00`) and the `CURRENCY NGN` override row. The page copy explains durable Supabase persistence and the honest in-memory fallback.
+- The web tester uses `textContent` only, persists a random `shop-xxxx` client ID in `localStorage`, and calls `POST /api/brain`. It accepts commands and plain English, with example chips for both. Its currency selector defaults to `NGN`, persists the chosen currency locally, sends `currency` with each message, and resets to `NGN` on **New demo shop**. The optional **Mock photos** selector (0, 1, or 2) sends a `photos` count with the next message only, resets to 0 after a successful reply, and lets you test image + caption or image-only clarify without any upload.
+- The hero phone visual and command table show both plain-English and command examples plus currency examples (`₦250.00`, `$250.00`, `£250.00`, `GHS 250.00`, `KES 250.00`, `ZAR 250.00`), the `CURRENCY NGN` override row, photo-intake rows, and `Photos: n` output on `STATUS`/`LIST`/`DONE`. The page copy explains durable Supabase persistence, metadata-only photo storage, and the honest in-memory fallback.
 
 ## Environment variables
 
@@ -367,17 +390,21 @@ Free-tier caveats before using this for live SMS:
 
 - No raw phone numbers in logs: turn logs redact phone/email at insert and on read; webhook handlers log only error messages passed through redaction.
 - No raw request bodies or headers are logged.
+- Inbound media `url` values (Linq CDN or authenticated WhatsApp attachment URLs) are dropped during extraction and never stored in workspaces or turns, returned by APIs, or logged. Only opaque photo metadata and counts are kept; image-only turns use the marker `[photo]`.
 - `GET /api/turns` redacts phone numbers (international `+...` and US-style local formats) and emails.
 - Webhook requests are rejected unless the Standard Webhooks signature verifies and the timestamp is within 300 seconds. The same applies to `/webhook/whatsapp` with its own secret.
 - The public web tester cannot address SMS tenants because its sender is prefixed with `web:`.
 
-## Known limitations (v3)
+## Known limitations (v4)
+
+- **Photo metadata only.** FixFlow counts images and stores only the corrected safe metadata: WhatsApp `media_id`, `kind`, `caption`, `availability`, and server receive time; iMessage `id`, `filename`, `mime_type`. It does not download, store, or forward photo bytes, never stores media URLs, and does not analyze image content or make any diagnosis claim.
+- **Pending photos are simple and capped.** An image sent alone waits for the next job created by the same sender; pending photos are capped at 10 per sender, are not expired by age, and are attached only when a new job is actually created (failed validation keeps them pending). Unavailable photos are kept, marked unavailable, and counted honestly. Non-image attachments (documents, audio, video) are still ignored. A delayed WhatsApp webhook (up to 10 minutes while Linq captures media) is processed normally, not discarded as stale.
 
 - **Persistence needs Supabase.** Render Free has no persistent disk, so durable state relies on a Supabase Free project and its PostgREST API. If credentials are missing or the project is unreachable at startup, FixFlow falls back to memory only, disables writes, and reports `durable: false` on `/api/health`; a write failure after a connected start marks persistence `degraded` while still answering from memory.
 - **Webhook dedupe is in memory.** Dedupe maps for iMessage/SMS and WhatsApp are not persisted, so an event redelivered across a process restart could be processed again. Outbound Linq sends still carry the same deterministic idempotency key per event.
 - **Natural language is pattern-based, not an LLM.** It covers common job/quote/done/paid phrasing plus clarifying questions and ambiguity checks. Unusual wording falls back to the helpful unknown-input message; it never guesses a customer, amount, diagnosis, or payment.
 - **No LLM.** The brain is fixed deterministic rules. No Anthropic/OpenAI dependency, no API keys needed for the brain.
-- **Text only.** Incoming images and audio attachments are ignored. Outbound replies are plain text parts (no effects, reactions, or rich decorations).
+- **Text replies only.** Outbound replies are plain text parts (no effects, reactions, rich decorations, or outbound media).
 - **Currency detection is prefix-based.** Only the listed country calling codes are mapped; other prefixes fall back to USD, and a sender can always override with `CURRENCY <CODE>`. Amounts store major units with two decimals in the selected currency - no FX conversion is performed.
 - **WhatsApp sandbox limits.** The WhatsApp channel uses Linq's sandbox API (separate key, 100 accepted sends lifetime, free-form replies only within the 24-hour customer window, one send/sec, one webhook per org, one linked phone). It has only been tested offline with mocks; live linking and webhook delivery have not been verified here.
 - **Public `/api/brain` is unauthenticated** by design for the tester, so its sender namespace is separated from SMS and state is capped to the last 5 turns. There is no rate limiting yet; add it before real production traffic.
@@ -394,21 +421,21 @@ fixflow-ai/
 ├── .gitignore
 ├── README.md
 ├── public/
-│   ├── index.html      # companion page with SMS CTA tokens, currency examples, tester selector
+│   ├── index.html      # companion page with SMS CTA tokens, currency examples, tester selectors, photo copy
 │   ├── styles.css
-│   ├── app.js          # web tester (same brain, no innerHTML, currency selector)
+│   ├── app.js          # web tester (same brain, no innerHTML, currency + mock photo count)
 │   └── favicon.svg
 ├── src/
 │   ├── index.js        # entry point: config, persistence init, server listen
 │   ├── app.js          # routes, CSP, SMS + WhatsApp webhook orchestration, page render
-│   ├── brain.js        # deterministic command + natural-language state machine
+│   ├── brain.js        # deterministic command + natural-language state machine + photo metadata
 │   ├── natural.js      # deterministic plain-English parsing and customer matching
 │   ├── store.js        # Supabase PostgREST persistence adapter
 │   ├── persistence.js  # startup hydration, write-through, honest fallback status
 │   ├── currency.js     # country-prefix currency detection and formatting
 │   ├── webhook.js      # Standard Webhooks HMAC verification + replay guard
-│   ├── linq.js         # Linq iMessage/SMS/RCS client + inbound payload extraction
-│   ├── whatsapp.js     # WhatsApp sandbox v1 client + inbound payload extraction
+│   ├── linq.js         # Linq iMessage/SMS/RCS client + inbound payload/text/image metadata extraction
+│   ├── whatsapp.js     # WhatsApp sandbox v1 client + inbound payload/text/image metadata extraction
 │   ├── config.js       # env parsing (no secrets logged)
 │   ├── redact.js       # phone/email redaction
 │   └── turns.js        # last-5 turn log (redacted at insert, restorable)
@@ -421,7 +448,8 @@ fixflow-ai/
     ├── linq.test.js
     ├── webhook.test.js
     ├── whatsapp.test.js
-    └── http.test.js
+    ├── http.test.js
+    └── images.test.js       # image+caption, image alone clarify/attach, photo counts, no URL exposure
 ```
 
 ## What still needs your Linq sandbox (not done here)
@@ -432,4 +460,4 @@ fixflow-ai/
 4. Create the webhook subscription from your Linq account/dashboard with `target_url` pointing at the public URL `https://<your-service-host>/webhook?version=2026-02-03`, subscribe to `message.received`, optionally bind `phone_numbers`, then put the returned `signing_secret` into `LINQ_WEBHOOK_SECRET`.
 5. Optionally set `LINQ_AGENT_BOT_NUMBERS` to the same E.164 number to ignore events for other lines.
 6. For WhatsApp: open the Linq WhatsApp sandbox dashboard, create and scan the link, send the prefilled `START <code>` message, copy the sandbox API key into `LINQ_WHATSAPP_API_KEY`, create the webhook endpoint targeting `https://<your-service-host>/webhook/whatsapp`, and put its `whsec_...` secret into `LINQ_WHATSAPP_WEBHOOK_SECRET` (for example via Render **Environment**).
-7. A real send/receive smoke test from a phone on the sandbox (iMessage/SMS/RCS and WhatsApp). None of steps 1-7 has been performed for v3; the v3 changes (Supabase persistence and natural-language intake) are built and verified offline only, nothing was deployed or committed, and no money was spent.
+7. A real send/receive smoke test from a phone on the sandbox (iMessage/SMS/RCS and WhatsApp), including sending an image with a natural-language caption and an image alone. None of steps 1-7 has been performed for v4; the v4 image-intake changes are built and verified offline only, nothing was committed or deployed here, and no money was spent. Live Linq attachment delivery has not been verified.

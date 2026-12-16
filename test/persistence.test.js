@@ -434,6 +434,82 @@ test('a write failure after startup degrades persistence status but still answer
   }
 });
 
+test('photo metadata and pending photos survive a restart through Supabase without media URLs', async (t) => {
+  const fake = await createFakeSupabase();
+  t.after(() => fake.close());
+  const first = await bootInstance(fake, { nowIso: '2026-12-16T10:00:00.000Z' });
+  try {
+    const clarify = await postBrain(first.server.baseUrl, {
+      sender: 'photo-job',
+      message: '',
+      photos: 1,
+    });
+    assert.equal(clarify.status, 200);
+    assert.equal(clarify.json.intent, 'photo_needs_details');
+
+    const created = await postBrain(first.server.baseUrl, {
+      sender: 'photo-job',
+      message: 'Mrs Ada brought Camry, brake pads noisy, urgent',
+      photos: 0,
+    });
+    assert.equal(created.status, 200);
+    assert.equal(created.json.intent, 'job_created');
+    assert.match(created.json.reply, /Photos: 1/);
+
+    const pending = await postBrain(first.server.baseUrl, {
+      sender: 'photo-pending',
+      message: '',
+      photos: 2,
+    });
+    assert.equal(pending.status, 200);
+    assert.equal(pending.json.intent, 'photo_needs_details');
+
+    const storedJobWorkspace = fake.workspaces.get('web:photo-job').data;
+    assert.deepEqual(storedJobWorkspace.jobs[0].photos, [
+      { id: 'web-photo-1', filename: 'mock-photo.jpg', mime_type: 'image/jpeg' },
+    ]);
+    assert.deepEqual(storedJobWorkspace.pendingPhotos, []);
+    const storedPendingWorkspace = fake.workspaces.get('web:photo-pending').data;
+    assert.equal(storedPendingWorkspace.pendingPhotos.length, 2);
+    const storedBlob = JSON.stringify([...fake.workspaces.values()]);
+    assert.ok(!storedBlob.includes('http://') && !storedBlob.includes('https://'));
+    assert.ok(!storedBlob.includes('attachments/'));
+    assert.ok(fake.turns.some((turn) => turn.input === '[photo]'));
+  } finally {
+    await first.server.close();
+  }
+
+  const second = await bootInstance(fake, { nowIso: '2026-12-16T10:05:00.000Z' });
+  try {
+    assert.equal(second.status.status, 'connected');
+    assert.deepEqual(second.brain.exportWorkspace('web:photo-job').jobs[0].photos, [
+      { id: 'web-photo-1', filename: 'mock-photo.jpg', mime_type: 'image/jpeg' },
+    ]);
+    assert.equal(second.brain.exportWorkspace('web:photo-pending').pendingPhotos.length, 2);
+
+    const status = await postBrain(second.server.baseUrl, {
+      sender: 'photo-job',
+      message: 'STATUS FF-001',
+    });
+    assert.equal(status.status, 200);
+    assert.match(status.json.reply, /^Photos: 1$/m);
+
+    const followUp = await postBrain(second.server.baseUrl, {
+      sender: 'photo-pending',
+      message: 'Mrs Ada brought Camry, brake pads noisy, urgent',
+      photos: 0,
+    });
+    assert.equal(followUp.status, 200);
+    assert.equal(followUp.json.intent, 'job_created');
+    assert.match(followUp.json.reply, /Photos: 2/);
+    const afterFollowUp = second.brain.exportWorkspace('web:photo-pending');
+    assert.equal(afterFollowUp.jobs[0].photos.length, 2);
+    assert.deepEqual(afterFollowUp.pendingPhotos, []);
+  } finally {
+    await second.server.close();
+  }
+});
+
 test('store sends non-JWT secret keys on apikey only and legacy JWT keys on both headers', async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {

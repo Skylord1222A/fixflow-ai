@@ -15,6 +15,7 @@ const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
 const MAX_API_BODY_BYTES = 16 * 1024;
 const MAX_WEB_MESSAGE_LENGTH = 1000;
 const MAX_WEB_SENDER_LENGTH = 128;
+const MAX_WEB_PHOTOS = 4;
 const MAX_EVENT_CACHE = 2000;
 const TURNS_LIMIT = 5;
 const WEB_SENDER_PREFIX = 'web:';
@@ -104,6 +105,13 @@ function applyTokens(template, tokens) {
     (output, [token, value]) => output.split(token).join(value),
     template,
   );
+}
+
+function turnInputFor(text, photos) {
+  const value = typeof text === 'string' ? text : '';
+  const count = Array.isArray(photos) ? photos.length : 0;
+  if (count > 0 && !value.trim()) return count === 1 ? '[photo]' : `[${count} photos]`;
+  return value;
 }
 
 export function renderPage(template, { smsNumber, year }) {
@@ -345,7 +353,7 @@ export function createRequestHandler({
     const beforeWorkspace = exportWorkspace(inbound.sender);
     let result;
     try {
-      result = brain.respond(inbound.sender, inbound.text);
+      result = brain.respond(inbound.sender, inbound.text, { photos: inbound.photos || [] });
     } catch (error) {
       events.delete(eventId);
       throw error;
@@ -356,7 +364,7 @@ export function createRequestHandler({
       at: nowIso(),
       channel: 'sms',
       sender: inbound.sender,
-      input: inbound.text,
+      input: turnInputFor(inbound.text, inbound.photos),
       reply: result.reply,
       intent: result.intent,
       ticketId: result.ticketId,
@@ -439,11 +447,12 @@ export function createRequestHandler({
       });
     }
 
-    const inbound = extractWhatsappMessageReceived(event);
+    const inbound = extractWhatsappMessageReceived(event, { receivedAt: nowIso() });
     if (!inbound || !inbound.chatId) return sendJson(res, 400, { error: 'invalid_payload' });
     if (inbound.isFromMe) return sendJson(res, 200, { received: true, ignored: 'own_message' });
     if (!inbound.customer) return sendJson(res, 400, { error: 'invalid_payload' });
-    if (!inbound.text || !inbound.text.trim()) {
+    const hasPhotos = Array.isArray(inbound.photos) && inbound.photos.length > 0;
+    if ((!inbound.text || !inbound.text.trim()) && !hasPhotos) {
       return sendJson(res, 200, { received: true, ignored: 'non_text_message' });
     }
     const senderKey = whatsappSenderKey(inbound.customer, inbound.customerKind);
@@ -455,7 +464,7 @@ export function createRequestHandler({
     const beforeWorkspace = exportWorkspace(senderKey);
     let result;
     try {
-      result = brain.respond(senderKey, inbound.text);
+      result = brain.respond(senderKey, inbound.text, { photos: inbound.photos || [] });
     } catch (error) {
       whatsappEvents.delete(eventId);
       throw error;
@@ -466,7 +475,7 @@ export function createRequestHandler({
       at: nowIso(),
       channel: 'whatsapp',
       sender: senderKey,
-      input: inbound.text,
+      input: turnInputFor(inbound.text, inbound.photos),
       reply: result.reply,
       intent: result.intent,
       ticketId: result.ticketId,
@@ -553,18 +562,35 @@ export function createRequestHandler({
       requestedCurrency = normalizeCurrencyCode(body.currency);
     }
 
+    const mockPhotos = [];
+    if (body.photos !== undefined && body.photos !== null) {
+      if (!Number.isInteger(body.photos) || body.photos < 0 || body.photos > MAX_WEB_PHOTOS) {
+        return sendJson(res, 400, {
+          error: 'invalid_photos',
+          hint: `photos must be an integer from 0 to ${MAX_WEB_PHOTOS}.`,
+        });
+      }
+      for (let index = 1; index <= body.photos; index += 1) {
+        mockPhotos.push({
+          id: `web-photo-${index}`,
+          filename: 'mock-photo.jpg',
+          mime_type: 'image/jpeg',
+        });
+      }
+    }
+
     const webSender = `${WEB_SENDER_PREFIX}${sender.toLowerCase()}`;
     const beforeWorkspace = exportWorkspace(webSender);
     if (requestedCurrency && typeof brain.setCurrency === 'function') {
       brain.setCurrency(webSender, requestedCurrency);
     }
-    const result = brain.respond(webSender, body.message);
+    const result = brain.respond(webSender, body.message, { photos: mockPhotos });
     const afterWorkspace = exportWorkspace(webSender);
     const turn = turns.add({
       at: nowIso(),
       channel: 'web',
       sender: webSender,
-      input: body.message,
+      input: turnInputFor(body.message, mockPhotos),
       reply: result.reply,
       intent: result.intent,
       ticketId: result.ticketId,

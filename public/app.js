@@ -4,6 +4,7 @@
   var STORAGE_KEY = 'fixflow-web-sender';
   var STORAGE_KEY_CURRENCY = 'fixflow-web-currency';
   var CURRENCY_CODES = ['NGN', 'USD', 'GBP', 'GHS', 'KES', 'ZAR'];
+  var MAX_MOCK_PHOTOS = 4;
   var input = document.getElementById('tester-input');
   var form = document.getElementById('tester-form');
   var sendButton = document.getElementById('send-button');
@@ -14,6 +15,7 @@
   var senderLabel = document.getElementById('demo-sender');
   var resetButton = document.getElementById('reset-demo');
   var currencySelect = document.getElementById('tester-currency');
+  var photosSelect = document.getElementById('tester-photos');
   var chips = document.querySelectorAll('.chip');
 
   if (!input || !form || !sendButton || !chatLog) return;
@@ -48,6 +50,17 @@
   function currentCurrency() {
     if (currencySelect && isCurrencyCode(currencySelect.value)) return currencySelect.value;
     return isCurrencyCode(currency) ? currency : 'NGN';
+  }
+
+  function currentPhotoCount() {
+    if (!photosSelect) return 0;
+    var count = Number(photosSelect.value);
+    if (!Number.isInteger(count) || count < 0 || count > MAX_MOCK_PHOTOS) return 0;
+    return count;
+  }
+
+  function resetPhotoCount() {
+    if (photosSelect && photosSelect.value !== '0') photosSelect.value = '0';
   }
 
   function applyCurrency(value) {
@@ -146,23 +159,24 @@
 
   async function sendMessage(rawText) {
     var message = String(rawText || '').trim();
-    if (!message) {
-      showError('Type a message first, for example START.');
+    var photoCount = currentPhotoCount();
+    if (!message && photoCount === 0) {
+      showError('Type a message first, for example START. Or choose a mock photo count to test an image-only message.');
       input.focus();
       return;
     }
 
     showError('');
     setBusy(true);
-    setStatus('Sending to the deterministic brain...');
-    appendMessage('user', message);
+    setStatus(photoCount > 0 ? 'Sending to the deterministic brain with ' + photoCount + ' mock photo(s)...' : 'Sending to the deterministic brain...');
+    appendMessage('user', message || '[photo]' + (photoCount > 1 ? ' x' + photoCount : ''));
 
     var startedAt = performance.now();
     try {
       var response = await fetch('/api/brain', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sender: sender, message: message, currency: currentCurrency() }),
+        body: JSON.stringify({ sender: sender, message: message, currency: currentCurrency(), photos: photoCount }),
       });
       var elapsed = performance.now() - startedAt;
       var data = null;
@@ -183,6 +197,7 @@
       if (data && data.currency) applyCurrency(data.currency);
 
       appendMessage('bot', data.reply, 'FixFlow AI - ' + data.intent);
+      resetPhotoCount();
       setStatus('Replied in ' + formatMs(elapsed) + ' - intent: ' + data.intent + ' - currency: ' + currentCurrency());
     } catch (error) {
       appendMessage('bot', 'Network error - the local server may be down. Start it with npm start and try again.');
@@ -215,12 +230,22 @@
     });
   }
 
+  if (photosSelect) {
+    photosSelect.addEventListener('change', function () {
+      var count = currentPhotoCount();
+      setStatus(count > 0
+        ? 'Mock photo count set to ' + count + ' for the next message (metadata only, no upload).'
+        : 'Mock photo count off. The next message is text only.');
+    });
+  }
+
   if (resetButton) {
     resetButton.addEventListener('click', function () {
       sender = makeSenderId();
       saveSender(sender);
       renderSender();
       applyCurrency('NGN');
+      resetPhotoCount();
       clearChat();
       showError('');
       setStatus('Started a fresh demo shop. Its first job will be FF-001, currency NGN.');
