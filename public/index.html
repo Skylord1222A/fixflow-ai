@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FixFlow AI - run service jobs by text</title>
+  <meta name="description" content="FixFlow AI lets mechanics, electricians, and plumbers run jobs over iMessage, RCS, or SMS. No app. No login. Deterministic job tracking for service shops.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="/" aria-label="FixFlow AI home">
+        <span class="brand-mark" aria-hidden="true">FF</span>
+        <span class="brand-text">FixFlow <span class="brand-accent">AI</span></span>
+      </a>
+      <nav class="topnav" aria-label="Page sections">
+        <a href="#how-it-works">How it works</a>
+        <a href="#commands">Commands</a>
+        <a href="#tester">Try it</a>
+      </nav>
+      <span class="__SMS_BADGE_CLASS__" data-testid="sms-badge">__SMS_BADGE_LABEL__</span>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="shell hero-grid">
+        <div class="hero-copy">
+          <p class="kicker">TEXT-TO-JOB WORKBENCH</p>
+          <h1>Run your service jobs from the thread you already have.</h1>
+          <p class="hero-lede">FixFlow AI turns plain text messages into real job tickets for mechanics, electricians, and plumbers. No app to install. No login. Your customer, the issue, the quote, and the receipt - all in one conversation.</p>
+
+          <div class="hero-cta" data-testid="sms-cta">
+            <a id="text-start" class="sms-button" href="__SMS_HREF__" __SMS_ATTRS__ data-sms-cta>
+              <span class="sms-button-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M21 12a8 8 0 0 1-8 8H7l-4 2 1.2-4.2A8 8 0 1 1 21 12Z"></path></svg>
+              </span>
+              <span class="sms-button-text">
+                <span class="sms-button-kicker">__SMS_CTA_KICKER__</span>
+                <span class="sms-button-label">__SMS_CTA_LABEL__</span>
+              </span>
+            </a>
+            <p class="hero-meta">__SMS_META__</p>
+            <p id="sandbox-pending" class="setup-note">__SETUP_NOTE__</p>
+          </div>
+
+          <p class="hero-cta-alt">No phone handy? <a class="inline-link" href="#tester">Use the live web tester below</a> - same brain, same commands.</p>
+        </div>
+
+        <div class="hero-visual" aria-label="Example FixFlow text conversation">
+          <div class="phone">
+            <div class="phone-top">
+              <span class="phone-contact">FixFlow AI</span>
+              <span class="phone-sub">Text Message - today</span>
+            </div>
+            <div class="bubbles">
+              <div class="bubble bubble-out">START</div>
+              <div class="bubble bubble-in">
+                <p>FixFlow AI here - run service jobs by text. No app, no login.</p>
+                <p>Try creating your first job:</p>
+                <p class="bubble-code">JOB: Jane Doe, brake pads grinding, high</p>
+              </div>
+              <div class="bubble bubble-out">JOB: Jane Doe, brake pads grinding, high</div>
+              <div class="bubble bubble-in">
+                <p>Job FF-001 created - status NEW.</p>
+                <p class="bubble-dim">Customer: Jane Doe<br>Issue: brake pads grinding<br>Urgency: high</p>
+                <p>Add a quote with: QUOTE FF-001 250</p>
+              </div>
+              <div class="bubble bubble-out">QUOTE FF-001 250</div>
+              <div class="bubble bubble-in">
+                <p>Quote recorded for FF-001: $250.00.</p>
+                <p class="bubble-dim">Customer-ready quote:</p>
+                <p>"Hi Jane Doe - your quote for brake pads grinding is $250.00. Reply with any questions or to approve the work."</p>
+              </div>
+              <div class="bubble bubble-out">DONE FF-001</div>
+              <div class="bubble bubble-in">
+                <p>Completion report - FF-001</p>
+                <p class="bubble-dim">Status: DONE - awaiting payment</p>
+                <p>Payment is not recorded yet. Send PAID FF-001 when you have been paid.</p>
+              </div>
+            </div>
+            <div class="phone-foot">SMS / RCS / iMessage - replies in seconds</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ticker" aria-label="Job lifecycle">
+      <div class="shell ticker-row">
+        <span class="ticker-label">Job lifecycle</span>
+        <div class="ticker-steps" role="list">
+          <span role="listitem" class="step-pill"><code>NEW</code> ticket created</span>
+          <span class="step-arrow" aria-hidden="true">-&gt;</span>
+          <span role="listitem" class="step-pill"><code>QUOTED</code> price recorded</span>
+          <span class="step-arrow" aria-hidden="true">-&gt;</span>
+          <span role="listitem" class="step-pill"><code>DONE</code> work finished</span>
+          <span class="step-arrow" aria-hidden="true">-&gt;</span>
+          <span role="listitem" class="step-pill"><code>PAID</code> receipt issued</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="how-it-works" class="section">
+      <div class="shell">
+        <div class="section-head">
+          <p class="kicker">HOW IT WORKS</p>
+          <h2>One thread. Four messages. Done.</h2>
+          <p class="section-lede">No dashboards to learn, no account to create. FixFlow keeps a separate workspace for every phone number that texts it - your jobs, your numbering, your history.</p>
+        </div>
+        <div class="card-grid">
+          <article class="feature-card">
+            <span class="feature-num">01</span>
+            <h3>Text START</h3>
+            <p>Get the welcome message and a copy-paste example. Every reply comes back in the same thread, typically within seconds.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-num">02</span>
+            <h3>Create the job</h3>
+            <p><code>JOB: customer, issue, urgency</code> opens ticket <code>FF-001</code> with status <code>NEW</code>. Each sender gets their own ticket counter.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-num">03</span>
+            <h3>Quote and finish</h3>
+            <p><code>QUOTE FF-001 250</code> records the price and returns customer-ready wording. <code>DONE FF-001</code> writes the completion report.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-num">04</span>
+            <h3>Mark paid</h3>
+            <p><code>PAID FF-001</code> only works after <code>DONE</code>. FixFlow never invents a payment or confirmation - the shop marks it paid when money is in hand.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="commands" class="section section-alt">
+      <div class="shell">
+        <div class="section-head">
+          <p class="kicker">COMMAND REFERENCE</p>
+          <h2>Everything the thread understands.</h2>
+          <p class="section-lede">Commands are case-insensitive. Anything unrecognized gets a helpful error with an example - never a made-up confirmation.</p>
+        </div>
+        <div class="command-grid">
+          <div class="command-table" role="table" aria-label="FixFlow text commands">
+            <div class="command-row command-row--head" role="row">
+              <span role="columnheader">You text</span>
+              <span role="columnheader">What happens</span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">START</code>
+              <span role="cell">Welcome message and copy-paste example</span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">JOB: Jane Doe, brake pads grinding, high</code>
+              <span role="cell">Creates the next ticket (e.g. <code>FF-001</code>) with status <code>NEW</code>. Urgency: <code>low</code>, <code>normal</code>, <code>high</code>, or <code>urgent</code></span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">QUOTE FF-001 250</code>
+              <span role="cell">Records <code>$250.00</code>, moves the job to <code>QUOTED</code>, and returns customer-ready quote text</span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">STATUS FF-001</code>
+              <span role="cell">Shows status, customer, issue, urgency, quote, and the full history</span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">DONE FF-001</code>
+              <span role="cell">Requires a quote first. Marks the job <code>DONE</code> and returns a completion report</span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">PAID FF-001</code>
+              <span role="cell">Requires <code>DONE</code> first. Records payment and returns a receipt</span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">LIST</code>
+              <span role="cell">Lists your open jobs (everything not yet <code>PAID</code>) with status, customer, quote, and urgency</span>
+            </div>
+          </div>
+
+          <aside class="rules-card">
+            <h3>Built to stay honest</h3>
+            <ul class="rules-list">
+              <li><strong>Deterministic brain.</strong> Fixed rules, zero LLM calls. The same text always produces the same reply.</li>
+              <li><strong>No invented confirmations.</strong> <code>PAID</code> before <code>DONE</code> is refused. <code>DONE</code> before <code>QUOTE</code> is refused. Repeated <code>PAID</code> never adds a second payment.</li>
+              <li><strong>Per-sender state.</strong> Your tickets, quote, and history are scoped to your number. Another shop texting FixFlow has a separate workspace.</li>
+              <li><strong>Duplicate-safe webhooks.</strong> Redelivered Linq events are deduplicated by <code>event_id</code>, so a retry never creates a second job.</li>
+              <li><strong>Private by default.</strong> Phone numbers and emails are redacted from the public turns feed and never logged raw.</li>
+            </ul>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section id="tester" class="section">
+      <div class="shell">
+        <div class="section-head">
+          <p class="kicker">LIVE WEB TESTER</p>
+          <h2>Text the brain from your browser.</h2>
+          <p class="section-lede">This posts to <code>POST /api/brain</code> and runs the exact same command parser as the SMS webhook. Your demo workspace lives under a <code>web:</code> namespace, so it never touches phone-number data. State is in memory and resets when the server restarts.</p>
+        </div>
+
+        <div class="tester-grid">
+          <div class="tester-card">
+            <div class="tester-head">
+              <div>
+                <h3>Demo thread</h3>
+                <p class="tester-sub">Demo shop: <code id="demo-sender">web-demo</code></p>
+              </div>
+              <button type="button" id="reset-demo" class="ghost-button">New demo shop</button>
+            </div>
+
+            <div id="chat-log" class="chat-log" aria-live="polite" aria-label="Conversation with FixFlow AI">
+              <div class="chat-empty" id="chat-empty">
+                <p>Tap a command chip below or send <code>START</code> to begin.</p>
+              </div>
+            </div>
+
+            <div class="chip-row" aria-label="Quick commands">
+              <button type="button" class="chip" data-fill="START">START</button>
+              <button type="button" class="chip" data-fill="JOB: Jane Doe, brake pads grinding, high">JOB example</button>
+              <button type="button" class="chip" data-fill="QUOTE FF-001 250">QUOTE FF-001 250</button>
+              <button type="button" class="chip" data-fill="STATUS FF-001">STATUS FF-001</button>
+              <button type="button" class="chip" data-fill="DONE FF-001">DONE FF-001</button>
+              <button type="button" class="chip" data-fill="PAID FF-001">PAID FF-001</button>
+              <button type="button" class="chip" data-fill="LIST">LIST</button>
+            </div>
+
+            <form id="tester-form" class="tester-form" autocomplete="off">
+              <label class="sr-only" for="tester-input">Message to FixFlow AI</label>
+              <input id="tester-input" name="message" type="text" maxlength="1000" placeholder="Type a command, e.g. START" value="START" spellcheck="false" autocapitalize="characters" required>
+              <button type="submit" id="send-button" class="send-button">Send</button>
+            </form>
+            <p id="tester-error" class="tester-error" role="alert" hidden></p>
+            <p id="tester-status" class="tester-status">Ready.</p>
+          </div>
+
+          <aside class="tester-side">
+            <div class="side-card">
+              <h3>What this talks to</h3>
+              <ul class="side-list">
+                <li><code>POST /api/brain</code> - same deterministic brain as SMS</li>
+                <li><code>GET /api/turns</code> - last 5 turns, phone numbers and emails redacted</li>
+                <li><code>GET /api/health</code> - status and integration flags, no secrets</li>
+                <li><code>POST /webhook</code> - Linq events, Standard Webhooks verified</li>
+              </ul>
+            </div>
+            <div class="side-card side-card--try">
+              <h3>Try this sequence</h3>
+              <ol class="side-steps">
+                <li><code>START</code></li>
+                <li><code>JOB: Jane Doe, brake pads grinding, high</code></li>
+                <li><code>QUOTE FF-001 250</code></li>
+                <li><code>DONE FF-001</code></li>
+                <li><code>PAID FF-001</code></li>
+              </ol>
+              <p class="side-note">Then send <code>STATUS FF-001</code> or <code>LIST</code> to see the full trail. Job done in four messages after <code>START</code>.</p>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="shell footer-inner">
+      <div>
+        <span class="brand-mark brand-mark--small" aria-hidden="true">FF</span>
+        <span class="footer-brand">FixFlow AI</span>
+        <p class="footer-note">Deterministic text-to-job workbench for service shops. Built for the Linq Merry Shipmas track.</p>
+      </div>
+      <p class="footer-meta">&copy; __YEAR__ FixFlow AI - local v1 - in-memory state</p>
+    </div>
+  </footer>
+</body>
+</html>

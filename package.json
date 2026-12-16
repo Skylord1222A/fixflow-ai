@@ -1,0 +1,15 @@
+{
+  "name": "fixflow-ai",
+  "version": "0.1.0",
+  "description": "FixFlow AI - deterministic text-to-job workbench for service shops, built on the Linq Messaging API",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.9.0 <27.0.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.js",
+    "dev": "node --env-file-if-exists=.env --watch src/index.js",
+    "test": "node --test test/brain.test.js test/linq.test.js test/webhook.test.js test/http.test.js"
+  }
+}

@@ -1,0 +1,25 @@
+# Render Blueprint for FixFlow AI: one Free web service, no payment method required.
+# Do not add secret values here. Variables with sync: false are prompted for in the
+# Render Dashboard during the initial Blueprint creation and ignored on later syncs.
+# Node is pinned in .node-version; Render injects PORT automatically (do not set it).
+services:
+  - type: web
+    name: fixflow-ai
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install --no-audit --no-fund
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: LINQ_SMS_NUMBER
+        sync: false
+      - key: LINQ_API_TOKEN
+        sync: false
+      - key: LINQ_WEBHOOK_SECRET
+        sync: false
+      # Optional allowlist. Enter the bot's E.164 number (or a comma-separated
+      # list) to ignore events for other lines; leave blank to accept any line.
+      - key: LINQ_AGENT_BOT_NUMBERS
+        sync: false
