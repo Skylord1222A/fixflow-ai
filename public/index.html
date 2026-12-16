@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FixFlow AI - run service jobs by text</title>
-  <meta name="description" content="FixFlow AI lets mechanics, electricians, and plumbers run jobs over iMessage, RCS, or SMS. No app. No login. Deterministic job tracking for service shops.">
+  <meta name="description" content="FixFlow AI lets mechanics, electricians, and plumbers run jobs over iMessage, RCS, SMS, or WhatsApp using plain English or simple commands. No app. No login. Deterministic job tracking for service shops.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
@@ -33,7 +33,7 @@
         <div class="hero-copy">
           <p class="kicker">TEXT-TO-JOB WORKBENCH</p>
           <h1>Run your service jobs from the thread you already have.</h1>
-          <p class="hero-lede">FixFlow AI turns plain text messages into real job tickets for mechanics, electricians, and plumbers. No app to install. No login. Your customer, the issue, the quote, and the receipt - all in one conversation.</p>
+          <p class="hero-lede">FixFlow AI turns plain text messages into real job tickets for mechanics, electricians, and plumbers. Text naturally - "Mrs Ada brought Camry, brake pads noisy, urgent" - or use short commands. No app to install. No login. Your customer, the issue, the quote, and the receipt - all in one conversation.</p>
 
           <div class="hero-cta" data-testid="sms-cta">
             <a id="text-start" class="sms-button" href="__SMS_HREF__" __SMS_ATTRS__ data-sms-cta>
@@ -49,7 +49,7 @@
             <p id="sandbox-pending" class="setup-note">__SETUP_NOTE__</p>
           </div>
 
-          <p class="hero-cta-alt">No phone handy? <a class="inline-link" href="#tester">Use the live web tester below</a> - same brain, same commands.</p>
+          <p class="hero-cta-alt">No phone handy? <a class="inline-link" href="#tester">Use the live web tester below</a> - same brain, same plain English and commands.</p>
         </div>
 
         <div class="hero-visual" aria-label="Example FixFlow text conversation">
@@ -63,21 +63,21 @@
               <div class="bubble bubble-in">
                 <p>FixFlow AI here - run service jobs by text. No app, no login.</p>
                 <p>Try creating your first job:</p>
-                <p class="bubble-code">JOB: Jane Doe, brake pads grinding, high</p>
+                <p class="bubble-code">Mrs Ada brought Camry, brake pads noisy, urgent</p>
               </div>
-              <div class="bubble bubble-out">JOB: Jane Doe, brake pads grinding, high</div>
+              <div class="bubble bubble-out">Mrs Ada brought Camry, brake pads noisy, urgent</div>
               <div class="bubble bubble-in">
                 <p>Job FF-001 created - status NEW.</p>
-                <p class="bubble-dim">Customer: Jane Doe<br>Issue: brake pads grinding<br>Urgency: high</p>
+                <p class="bubble-dim">Customer: Mrs Ada<br>Issue: Camry, brake pads noisy<br>Urgency: urgent</p>
                 <p>Add a quote with: QUOTE FF-001 250</p>
               </div>
-              <div class="bubble bubble-out">QUOTE FF-001 250</div>
+              <div class="bubble bubble-out">quote 45000 for Mrs Ada</div>
               <div class="bubble bubble-in">
-                <p>Quote recorded for FF-001: ₦250.00.</p>
+                <p>Quote recorded for FF-001: ₦45,000.00.</p>
                 <p class="bubble-dim">Customer-ready quote:</p>
-                <p>"Hi Jane Doe - your quote for brake pads grinding is ₦250.00. Reply with any questions or to approve the work."</p>
+                <p>"Hi Mrs Ada - your quote for Camry, brake pads noisy is ₦45,000.00. Reply with any questions or to approve the work."</p>
               </div>
-              <div class="bubble bubble-out">DONE FF-001</div>
+              <div class="bubble bubble-out">Mrs Ada job done</div>
               <div class="bubble bubble-in">
                 <p>Completion report - FF-001</p>
                 <p class="bubble-dim">Status: DONE - awaiting payment</p>
@@ -110,7 +110,7 @@
         <div class="section-head">
           <p class="kicker">HOW IT WORKS</p>
           <h2>One thread. Four messages. Done.</h2>
-          <p class="section-lede">No dashboards to learn, no account to create. FixFlow keeps a separate workspace for every phone number that texts it - your jobs, your numbering, your history.</p>
+          <p class="section-lede">No dashboards to learn, no account to create. FixFlow keeps a separate workspace for every phone number that texts it - your jobs, your numbering, your history. When Supabase persistence is configured, jobs, currency, history, and recent turns survive restarts and redeploys; without it, state stays in memory and the app says so.</p>
         </div>
         <div class="card-grid">
           <article class="feature-card">
@@ -121,17 +121,17 @@
           <article class="feature-card">
             <span class="feature-num">02</span>
             <h3>Create the job</h3>
-            <p><code>JOB: customer, issue, urgency</code> opens ticket <code>FF-001</code> with status <code>NEW</code>. Each sender gets their own ticket counter.</p>
+            <p>Text plain English like <code>Mrs Ada brought Camry, brake pads noisy, urgent</code> or the command <code>JOB: customer, issue, urgency</code>. Either opens ticket <code>FF-001</code> with status <code>NEW</code>. Each sender gets their own ticket counter.</p>
           </article>
           <article class="feature-card">
             <span class="feature-num">03</span>
             <h3>Quote and finish</h3>
-            <p><code>QUOTE FF-001 250</code> records the price and returns customer-ready wording in the sender's currency (₦, $, £, GHS, KES, or ZAR). <code>DONE FF-001</code> writes the completion report.</p>
+            <p><code>quote 45000 for Mrs Ada</code> or <code>QUOTE FF-001 250</code> records the price and returns customer-ready wording in the sender's currency (₦, $, £, GHS, KES, or ZAR). <code>Mrs Ada job done</code> or <code>DONE FF-001</code> writes the completion report.</p>
           </article>
           <article class="feature-card">
             <span class="feature-num">04</span>
             <h3>Mark paid</h3>
-            <p><code>PAID FF-001</code> only works after <code>DONE</code>. FixFlow never invents a payment or confirmation - the shop marks it paid when money is in hand.</p>
+            <p><code>Mrs Ada paid</code> or <code>PAID FF-001</code> only works after <code>DONE</code>. FixFlow never invents a diagnosis, quote, confirmation, or payment - if a customer, issue, or amount is missing it asks first.</p>
           </article>
         </div>
       </div>
@@ -142,7 +142,7 @@
         <div class="section-head">
           <p class="kicker">COMMAND REFERENCE</p>
           <h2>Everything the thread understands.</h2>
-          <p class="section-lede">Commands are case-insensitive. Anything unrecognized gets a helpful error with an example - never a made-up confirmation.</p>
+          <p class="section-lede">Commands are case-insensitive, and plain English works for the common moves too. Anything unrecognized gets a helpful error with an example - never a made-up confirmation. If a customer is ambiguous, FixFlow asks for the ticket number instead of guessing.</p>
         </div>
         <div class="command-grid">
           <div class="command-table" role="table" aria-label="FixFlow text commands">
@@ -182,6 +182,22 @@
               <code role="cell">LIST</code>
               <span role="cell">Lists your open jobs (everything not yet <code>PAID</code>) with status, customer, quote, and urgency</span>
             </div>
+            <div class="command-row" role="row">
+              <code role="cell">Mrs Ada brought Camry, brake pads noisy, urgent</code>
+              <span role="cell">Plain-English job intake. Missing urgency defaults to <code>normal</code>; missing customer or issue gets a clarifying question instead of a guessed job</span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">quote 45000 for Mrs Ada</code>
+              <span role="cell">Plain-English quote. Missing amount or customer gets a question; an ambiguous customer gets matching tickets so you can use <code>QUOTE FF-001 45000</code></span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">Mrs Ada job done</code>
+              <span role="cell">Plain-English completion. Same guard as <code>DONE</code>: a quote is required first</span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">Mrs Ada paid</code>
+              <span role="cell">Plain-English payment. Same guard as <code>PAID</code>: the job must already be <code>DONE</code></span>
+            </div>
           </div>
 
           <aside class="rules-card">
@@ -190,6 +206,7 @@
               <li><strong>Deterministic brain.</strong> Fixed rules, zero LLM calls. The same text always produces the same reply.</li>
               <li><strong>No invented confirmations.</strong> <code>PAID</code> before <code>DONE</code> is refused. <code>DONE</code> before <code>QUOTE</code> is refused. Repeated <code>PAID</code> never adds a second payment.</li>
               <li><strong>Per-sender state.</strong> Your tickets, quote, and history are scoped to your number. Another shop texting FixFlow has a separate workspace.</li>
+              <li><strong>Durable when configured.</strong> With Supabase credentials set, jobs, currency, history, and recent turns are saved and restored after restarts or redeploys. Without storage, FixFlow runs honestly in memory and reports <code>durable: false</code> on <code>/api/health</code>.</li>
               <li><strong>Duplicate-safe webhooks.</strong> Redelivered Linq events are deduplicated by <code>event_id</code>, so a retry never creates a second job.</li>
               <li><strong>Private by default.</strong> Phone numbers and emails are redacted from the public turns feed and never logged raw.</li>
             </ul>
@@ -203,7 +220,7 @@
         <div class="section-head">
           <p class="kicker">LIVE WEB TESTER</p>
           <h2>Text the brain from your browser.</h2>
-          <p class="section-lede">This posts to <code>POST /api/brain</code> and runs the exact same command parser as the SMS and WhatsApp webhooks. Your demo workspace lives under a <code>web:</code> namespace, so it never touches phone-number data. Default display currency is <code>NGN</code>; use the selector to switch per demo shop. State is in memory and resets when the server restarts.</p>
+          <p class="section-lede">This posts to <code>POST /api/brain</code> and runs the exact same deterministic brain as the SMS and WhatsApp webhooks - plain English or commands. Your demo workspace lives under a <code>web:</code> namespace, so it never touches phone-number data. Default display currency is <code>NGN</code>; use the selector to switch per demo shop. When Supabase persistence is configured, demo state and recent turns survive a restart; otherwise they reset with the server.</p>
         </div>
 
         <div class="tester-grid">
@@ -231,12 +248,16 @@
 
             <div id="chat-log" class="chat-log" aria-live="polite" aria-label="Conversation with FixFlow AI">
               <div class="chat-empty" id="chat-empty">
-                <p>Tap a command chip below or send <code>START</code> to begin.</p>
+                <p>Tap an example chip below or send <code>START</code> to begin.</p>
               </div>
             </div>
 
-            <div class="chip-row" aria-label="Quick commands">
+            <div class="chip-row" aria-label="Quick examples">
               <button type="button" class="chip" data-fill="START">START</button>
+              <button type="button" class="chip" data-fill="Mrs Ada brought Camry, brake pads noisy, urgent">Natural job</button>
+              <button type="button" class="chip" data-fill="quote 45000 for Mrs Ada">Natural quote</button>
+              <button type="button" class="chip" data-fill="Mrs Ada job done">Natural done</button>
+              <button type="button" class="chip" data-fill="Mrs Ada paid">Natural paid</button>
               <button type="button" class="chip" data-fill="JOB: Jane Doe, brake pads grinding, high">JOB example</button>
               <button type="button" class="chip" data-fill="QUOTE FF-001 250">QUOTE FF-001 250</button>
               <button type="button" class="chip" data-fill="STATUS FF-001">STATUS FF-001</button>
@@ -247,7 +268,7 @@
 
             <form id="tester-form" class="tester-form" autocomplete="off">
               <label class="sr-only" for="tester-input">Message to FixFlow AI</label>
-              <input id="tester-input" name="message" type="text" maxlength="1000" placeholder="Type a command, e.g. START" value="START" spellcheck="false" autocapitalize="characters" required>
+              <input id="tester-input" name="message" type="text" maxlength="1000" placeholder="Type plain English or a command, e.g. START" value="START" spellcheck="false" autocapitalize="characters" required>
               <button type="submit" id="send-button" class="send-button">Send</button>
             </form>
             <p id="tester-error" class="tester-error" role="alert" hidden></p>
@@ -258,9 +279,9 @@
             <div class="side-card">
               <h3>What this talks to</h3>
               <ul class="side-list">
-                <li><code>POST /api/brain</code> - same deterministic brain as SMS and WhatsApp</li>
+                <li><code>POST /api/brain</code> - same deterministic brain as SMS and WhatsApp (plain English and commands)</li>
                 <li><code>GET /api/turns</code> - last 5 turns, phone numbers and emails redacted</li>
-                <li><code>GET /api/health</code> - status and integration flags, no secrets</li>
+                <li><code>GET /api/health</code> - integration flags plus persistence backend, durability flag, and status, no secrets</li>
                 <li><code>POST /webhook</code> - Linq iMessage/SMS/RCS events, Standard Webhooks verified</li>
                 <li><code>POST /webhook/whatsapp</code> - Linq WhatsApp sandbox events, Standard Webhooks verified</li>
               </ul>
@@ -274,7 +295,7 @@
                 <li><code>DONE FF-001</code></li>
                 <li><code>PAID FF-001</code></li>
               </ol>
-              <p class="side-note">Then send <code>STATUS FF-001</code> or <code>LIST</code> to see the full trail. Job done in four messages after <code>START</code>.</p>
+              <p class="side-note">Then send <code>STATUS FF-001</code> or <code>LIST</code> to see the full trail. The same lifecycle works in plain English: natural job, <code>quote 45000 for Mrs Ada</code>, <code>Mrs Ada job done</code>, <code>Mrs Ada paid</code>. Missing details get a question, and duplicate customer names ask for the ticket number.</p>
             </div>
           </aside>
         </div>
@@ -289,7 +310,7 @@
         <span class="footer-brand">FixFlow AI</span>
         <p class="footer-note">Deterministic text-to-job workbench for service shops. Built for the Linq Merry Shipmas track.</p>
       </div>
-      <p class="footer-meta">&copy; __YEAR__ FixFlow AI - local v2 - in-memory state</p>
+      <p class="footer-meta">&copy; __YEAR__ FixFlow AI - local v3 - durable with Supabase, honest memory fallback</p>
     </div>
   </footer>
 </body>

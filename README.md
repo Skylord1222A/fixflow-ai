@@ -2,7 +2,7 @@
 
 Text-to-job workbench for service shops (mechanics, electricians, plumbers). Shop owners run jobs over iMessage, RCS, or SMS - plus a WhatsApp sandbox channel sharing the same brain and state - with no app and no login. FixFlow AI replies in the same thread, typically in seconds, and never invents a confirmation or a payment.
 
-Built for the Linq **Merry Shipmas** track. Deterministic brain, zero runtime dependencies, in-memory state, and a Render Free web service Blueprint for public deployment. v2 adds per-sender currency detection/overrides and the WhatsApp sandbox channel without changing the live iMessage/SMS/RCS flow.
+Built for the Linq **Merry Shipmas** track. Deterministic brain, zero runtime dependencies, and a Render Free web service Blueprint for public deployment. **v2** adds per-sender currency detection/overrides and the WhatsApp sandbox channel. **v3** adds durable persistence via Supabase Free Postgres (with honest memory fallback) and deterministic plain-English intake alongside the existing commands, without changing the live iMessage/SMS/RCS flow.
 
 ## Run locally
 
@@ -22,7 +22,7 @@ Copy `.env.example` to `.env` and fill in your own values when you have a Linq s
 ## What works without any Linq credentials
 
 - `GET /` - public companion page, zero login wall, SMS START button above the fold (placeholder until `LINQ_SMS_NUMBER` is set), and a web tester with an NGN-default currency selector.
-- `GET /api/health` - 200 JSON with integration flags only (no secrets, no phone numbers).
+- `GET /api/health` - 200 JSON with integration flags plus a safe `persistence` status object (no secrets, no phone numbers).
 - `GET /api/turns` - last 5 turns with phone numbers and emails redacted.
 - `POST /api/brain` - web tester that runs the exact same deterministic brain as SMS and WhatsApp.
 - `npm test` - offline test suite with fake Linq/WhatsApp transports and signed webhook fixtures.
@@ -39,7 +39,7 @@ Amounts are stored as integer cents and formatted at render time in the sender's
 | `DONE` | Completion report quote line |
 | `PAID` | Receipt payment and quote lines |
 | `LIST` | Quote column for each open job |
-| Companion page | Currency examples, selected tester currency, and command reference |
+| Companion page | Currency examples, selected tester currency, natural-language examples, and command reference |
 
 Auto-detection from the sender's phone country prefix (each sender has their own workspace; `CURRENCY <CODE>` overrides that sender only):
 
@@ -72,9 +72,85 @@ Commands are case-insensitive. Whitespace is collapsed. Tickets are `FF-001`, `F
 | `PAID FF-001` | Requires `DONE` first. Sets `PAID`, returns receipt text. Repeated `PAID` returns the receipt without recording a second payment |
 | `LIST` | Open jobs (everything not `PAID`) for that sender only, quotes in the sender's currency |
 | `CURRENCY NGN` / `CURRENCY USD` | Sets a per-sender display currency override (`NGN`, `USD`, `GBP`, `GHS`, `KES`, `ZAR` supported) |
+| plain English (see below) | Natural job, quote, done, and paid intake using the same state machine and guards |
 | anything else | Helpful error with an example; no state change |
 
-Guard rails (tested):
+## Natural-language intake (v3)
+
+Plain-English messages are parsed deterministically (no LLM, no diagnosis or amounts invented) and run through the exact same state machine, history, and currency rendering as the commands:
+
+| You text | Result |
+| --- | --- |
+| `Mrs Ada brought Camry, brake pads noisy, urgent` | Creates the next ticket (`NEW`) with customer `Mrs Ada`, issue `Camry, brake pads noisy`, urgency `urgent` |
+| `Ada Bello brought Corolla brake pads noisy` | Same intake; missing urgency defaults to `normal` and the reply says it was defaulted |
+| `quote 45000 for Mrs Ada` | Records a quote for the matching job using the sender's currency; accepts `₦30,000`, `NGN 30000`, etc. |
+| `Mrs Ada job done` (also `Ada Bello job is finished`, `job done for Mrs Ada`) | Completion report, only if the job is quoted |
+| `Mrs Ada paid` (also `Ada Bello has paid`, `payment received from Mrs Ada`) | Receipt, only if the job is `DONE` |
+
+Honesty rules:
+
+- Missing customer or issue for a job -> clarifying question (`job_clarify_customer` / `job_clarify_issue`), no ticket created.
+- Missing amount or customer for a quote -> clarifying question (`quote_clarify_amount` / `quote_clarify_customer` / `quote_clarify_customer_and_amount`), no quote recorded. Unreadable amount -> `quote_amount_error`.
+- Missing customer for done/paid -> clarifying question (`done_clarify_customer` / `paid_clarify_customer`), no status change.
+- Unknown customer -> `customer_not_found`.
+- Ambiguous customer (for example two jobs for `Mrs Ada`) -> `customer_ambiguous` lists the matching tickets and asks for the ticket command (`QUOTE FF-001 45000`). No job is guessed or mutated. Matching ignores titles such as `Mr`/`Mrs` and supports partial names; among multiple matches it prefers a single non-`PAID` active job.
+- Explicit commands (`START`, `JOB:`, `QUOTE FF-...`, `STATUS`, `DONE`, `PAID`, `LIST`, `CURRENCY`) are still routed first and unchanged.
+
+## Persistence (v3)
+
+Render's Free web service has an ephemeral filesystem (no persistent disk on the Free plan), so a local file or SQLite database would not survive restarts or redeploys. v3 therefore uses **Supabase Free Postgres** through its PostgREST REST API with Node's built-in `fetch` - still zero runtime dependencies and no credit card.
+
+What is durable: per-sender workspaces (jobs, ticket numbering, currency override, structured history) and the last turns feed. Webhook dedupe state remains in memory (see limitations).
+
+Storage choice and limits (verify current numbers on Supabase's pricing page; free-tier terms can change):
+
+- Free plan, no credit card required for project creation.
+- Free tier is commonly 500 MB database storage, 1 GB file storage, 5 GB egress, and up to 2 active projects. FixFlow stores only small JSONB workspace rows and turn rows, well under 500 MB for a demo.
+- Free projects pause after about 7 days without activity; resume them from the Supabase dashboard if that happens.
+
+### Schema
+
+Run this in the Supabase SQL editor once:
+
+```sql
+create table if not exists fixflow_workspaces (
+  sender_key text primary key,
+  data jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists fixflow_turns (
+  id bigint generated always as identity primary key,
+  at timestamptz not null,
+  channel text not null,
+  sender text not null,
+  input text not null,
+  reply text not null,
+  intent text not null,
+  ticket_id text,
+  created_at timestamptz not null default now()
+);
+
+alter table fixflow_workspaces enable row level security;
+alter table fixflow_turns enable row level security;
+```
+
+With RLS enabled and no public policies, anon/public keys cannot read or write these tables; the server uses the Supabase secret key from `SUPABASE_SECRET_KEY` (`sb_secret_...`, sent on the `apikey` header only) or the legacy `SUPABASE_SERVICE_ROLE_KEY` JWT key (sent on both `apikey` and `Authorization: Bearer`) server-side only. Turns are redacted before they are written.
+
+### Behavior at startup and on failure
+
+At startup, `src/persistence.js` loads all workspaces and the last 5 turns before the HTTP server listens. `GET /api/health` reports a safe `persistence` object: `{ backend, durable, status, error? }` where `error` is only a short code such as `storage_timeout` or `storage_http_error` (never a key or URL).
+
+| State | When | Behavior |
+| --- | --- | --- |
+| `not_configured` | `SUPABASE_URL` or key is blank | Runs in memory only; `backend: "memory"`, `durable: false` |
+| `connected` | Startup load succeeded | `backend: "supabase"`, `durable: true`; workspaces/turns are written on each turn and restored on restart |
+| `unavailable` | Store configured but startup load failed | Runs honestly in memory only and **disables writes** so it never overwrites remote data with a fresh state; `backend: "memory"`, `durable: false`, `error` set |
+| `degraded` | A write fails after a connected start | The request still replies from memory, but `durable: false` and `status: "degraded"` with an error code until the next successful process start |
+
+Writes happen before the Linq reply is sent so a crash after replying does not lose the turn; a persistence failure never blocks the reply.
+
+### Guard rails (tested)
 
 - `PAID` before `DONE` is refused: "is not marked DONE yet, so no payment was recorded."
 - `DONE` before `QUOTE` is refused: "No completion was recorded."
@@ -95,6 +171,11 @@ Guard rails (tested):
   "version": "0.1.0",
   "brain": "deterministic",
   "time": "2026-12-16T00:00:00.000Z",
+  "persistence": {
+    "backend": "memory",
+    "durable": false,
+    "status": "not_configured"
+  },
   "integrations": {
     "linqWebhookSecretConfigured": false,
     "linqApiTokenConfigured": false,
@@ -114,7 +195,7 @@ Request: `{"sender":"demo-shop","message":"START","currency":"NGN"}` (`sender` o
 
 Response: `{"ok":true,"reply":"...","intent":"start","currency":"NGN"}`, plus `ticketId` when a ticket is involved. Errors are 400 JSON with `error` and `hint`.
 
-The web tester always runs under a `web:` sender namespace (lowercased), for example `web:demo-shop`, which defaults to `NGN`. It cannot reach any phone-number tenant or another sender's tickets. `POST /api/brain` is for the public tester; in-memory state resets on restart.
+The web tester always runs under a `web:` sender namespace (lowercased), for example `web:demo-shop`, which defaults to `NGN`. It cannot reach any phone-number tenant or another sender's tickets. `POST /api/brain` accepts plain English and commands. With persistence configured, demo workspaces and turns survive restarts; otherwise state is in memory only (honestly reported by `/api/health`).
 
 ### `POST /webhook`
 
@@ -215,8 +296,8 @@ None of the WhatsApp code has been exercised against a live Linq sandbox in this
 
 - With a valid E.164 `LINQ_SMS_NUMBER`: the hero CTA is `<a id="text-start" href="sms:+1...?&body=START" data-sms-state="live">` and the top badge reads `TEXT-TO-JOB LIVE`.
 - Without one: the CTA has `data-sms-state="pending"`, `aria-disabled="true"`, `href="#sandbox-pending"`, the label `SMS START button pending`, and a visible note that the sandbox number is pending. It never pretends to be a live SMS link.
-- The web tester uses `textContent` only, persists a random `shop-xxxx` client ID in `localStorage`, and calls `POST /api/brain`. Its currency selector defaults to `NGN`, persists the chosen currency locally, sends `currency` with each message, and resets to `NGN` on **New demo shop**.
-- The hero phone visual and command table show currency examples (`₦250.00`, `$250.00`, `£250.00`, `GHS 250.00`, `KES 250.00`, `ZAR 250.00`) and the `CURRENCY NGN` override row.
+- The web tester uses `textContent` only, persists a random `shop-xxxx` client ID in `localStorage`, and calls `POST /api/brain`. It accepts commands and plain English, with example chips for both. Its currency selector defaults to `NGN`, persists the chosen currency locally, sends `currency` with each message, and resets to `NGN` on **New demo shop**.
+- The hero phone visual and command table show both plain-English and command examples plus currency examples (`₦250.00`, `$250.00`, `£250.00`, `GHS 250.00`, `KES 250.00`, `ZAR 250.00`) and the `CURRENCY NGN` override row. The page copy explains durable Supabase persistence and the honest in-memory fallback.
 
 ## Environment variables
 
@@ -231,8 +312,11 @@ None of the WhatsApp code has been exercised against a live Linq sandbox in this
 | `LINQ_WHATSAPP_API_KEY` | WhatsApp sandbox API key (`sk_sbx_...`). Leave blank until you link the sandbox |
 | `LINQ_WHATSAPP_WEBHOOK_SECRET` | `whsec_...` signing secret returned when the WhatsApp webhook endpoint is created |
 | `LINQ_WHATSAPP_API_BASE_URL` | Optional override; defaults to `https://whatsapp.messages.api.linqapp.com/v1` |
+| `SUPABASE_URL` | Optional Supabase project URL (`https://<project-ref>.supabase.co`, no `/rest/v1`). Leave blank to run in memory only |
+| `SUPABASE_SECRET_KEY` | Recommended Supabase secret key (`sb_secret_...`), server-side only. Sent on the `apikey` header. Leave blank to run in memory only |
+| `SUPABASE_SERVICE_ROLE_KEY` | Legacy alternative to `SUPABASE_SECRET_KEY`: old `service_role` JWT key (`eyJ...`). If both are set, `SUPABASE_SECRET_KEY` wins |
 
-Secrets are read server-side only and are never rendered into HTML, API responses, or logs. The server logs only configuration booleans (including separate WhatsApp webhook/reply booleans). `.env.example` contains blank placeholders only; never commit `.env`.
+Secrets are read server-side only and are never rendered into HTML, API responses, or logs. The server logs only configuration booleans (including separate WhatsApp webhook/reply booleans) and the persistence state/error code. `.env.example` contains blank placeholders only; never commit `.env`.
 
 ## Deploy to Render (free web service)
 
@@ -250,8 +334,8 @@ Compatibility with FixFlow as written:
 Free-tier caveats before using this for live SMS:
 
 - **Spin-down and cold starts.** Render spins a Free web service down after 15 minutes without inbound traffic, and the next request takes about a minute to wake it. Linq's webhook timeout is 10 seconds, so the first webhook after idle can time out and be retried; once awake, the signed retry processes normally. Warm the service by opening `/api/health` or `/` before a demo or judging session.
-- **In-memory state resets.** Jobs, ticket counters, last-5 turns, and webhook dedupe state reset on spin-down, restart, or redeploy. Ticket history does not survive across separate SMS sessions after an idle period.
-- **Free quotas.** 750 Free instance hours per workspace per month; exhausting included outbound bandwidth without a payment method suspends Free services for the month.
+- **Persistence depends on Supabase.** With `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` set and the two tables created, jobs, ticket counters, currency overrides, history, and last-5 turns survive spin-down, restart, and redeploy. Without them (or if Supabase is unreachable/paused at startup), the app runs honestly in memory only and `/api/health` reports `durable: false` plus the status/error code. Webhook dedupe state always remains in memory, so an event redelivered after a process restart could be processed again (Linq's own idempotency key on sends still guards duplicate outbound messages per event).
+- **Free quotas.** 750 Free instance hours per workspace per month; exhausting included outbound bandwidth without a payment method suspends Free services for the month. Supabase Free projects can pause after about 7 days of inactivity; resume in the Supabase dashboard.
 - **Not production-hardened yet.** `/api/brain` is unauthenticated and there is no rate limiting or workspace cap, so keep the URL to sandbox/demo use or add limits before real production traffic.
 - **Never commit `.env`.** It is in `.gitignore`; set values in the Render Dashboard instead.
 
@@ -267,12 +351,15 @@ Free-tier caveats before using this for live SMS:
    - `LINQ_AGENT_BOT_NUMBERS` - optional; enter the same E.164 number as `LINQ_SMS_NUMBER` to accept events only for that line (or a comma-separated list). You can also leave it out and add it later under **Environment**.
    - `LINQ_WHATSAPP_API_KEY` - optional; your WhatsApp sandbox `sk_sbx_...` key. Leave blank until the sandbox is linked.
    - `LINQ_WHATSAPP_WEBHOOK_SECRET` - optional; the `whsec_...` secret returned when you create the WhatsApp webhook endpoint. Leave blank until then.
+   - `SUPABASE_URL` - optional; your Supabase project URL after creating the free project and two tables (see Persistence above). Leave blank to run in memory only.
+   - `SUPABASE_SECRET_KEY` - optional; the Supabase secret key (`sb_secret_...`). Legacy `SUPABASE_SERVICE_ROLE_KEY` is also accepted if added manually in Render **Environment**. Leave blank to run in memory only.
    - Do not add `PORT`; Render injects it.
 5. Review the plan (one Free web service named `fixflow-ai`, region Oregon) and click **Deploy Blueprint**.
 6. When the logs show `[fixflow] listening on 0.0.0.0:...`, open the service URL shown in the dashboard (normally `https://fixflow-ai.onrender.com`, with a suffix if that name is taken): `/api/health` should return 200 JSON and `/` should load the page.
 7. In Linq, create or update the iMessage/SMS/RCS webhook subscription with `target_url` `https://<your-service-host>/webhook?version=2026-02-03` and event `message.received`. Put the returned signing secret into `LINQ_WEBHOOK_SECRET` via Render Dashboard -> your service -> **Environment** -> edit/save, then let Render deploy the change.
 8. For WhatsApp, open `https://zero.linqapp.com/sandbox/whatsapp`, turn the sandbox on, create the link/QR, scan it with WhatsApp, and send the prefilled `START <code>` message unchanged. Copy the `sk_sbx_...` API key into `LINQ_WHATSAPP_API_KEY` in Render **Environment**. Create the WhatsApp webhook endpoint (see the WhatsApp dashboard instructions or `POST https://whatsapp.messages.api.linqapp.com/v1/webhook_endpoints` with `{"url":"https://<your-service-host>/webhook/whatsapp"}`), copy the returned `whsec_...` secret into `LINQ_WHATSAPP_WEBHOOK_SECRET`, and let Render redeploy.
-9. From a phone, text `START` to the Linq iMessage/SMS/RCS sandbox number (or the WhatsApp sandbox after linking), then run `JOB: ...`, `QUOTE`, `DONE`, `PAID`; check `/api/turns` and the public page. Amounts follow the sender's country prefix unless `CURRENCY <CODE>` overrides them.
+9. For durable persistence, create a free Supabase project (no card), run the schema SQL from the Persistence section in the SQL editor, and set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in Render **Environment**. Then `/api/health` should show `"persistence":{"backend":"supabase","durable":true,"status":"connected"}` and jobs should survive a manual redeploy/restart.
+10. From a phone, text `START` to the Linq iMessage/SMS/RCS sandbox number (or the WhatsApp sandbox after linking), then run `JOB: ...` or plain English (`Mrs Ada brought Camry, brake pads noisy, urgent`, `quote 45000 for Mrs Ada`, `Mrs Ada job done`, `Mrs Ada paid`); check `/api/turns` and the public page. Amounts follow the sender's country prefix unless `CURRENCY <CODE>` overrides them.
 
 `sync: false` values are prompted for only on initial Blueprint creation; later Blueprint syncs ignore them, so rotate secrets in the service's **Environment** tab. They are not added to preview environments. To skip the Blueprint, create a service with **New > Web Service**, set Build Command `npm install --no-audit --no-fund`, Start Command `npm start`, health check path `/api/health`, and the same environment variables (still without setting `PORT`).
 
@@ -284,15 +371,17 @@ Free-tier caveats before using this for live SMS:
 - Webhook requests are rejected unless the Standard Webhooks signature verifies and the timestamp is within 300 seconds. The same applies to `/webhook/whatsapp` with its own secret.
 - The public web tester cannot address SMS tenants because its sender is prefixed with `web:`.
 
-## Known limitations (v2)
+## Known limitations (v3)
 
-- **In-memory state only.** Jobs, ticket counters, currency overrides, turns, and webhook dedupe state reset when the process restarts. No DynamoDB/Redis/SQLite.
+- **Persistence needs Supabase.** Render Free has no persistent disk, so durable state relies on a Supabase Free project and its PostgREST API. If credentials are missing or the project is unreachable at startup, FixFlow falls back to memory only, disables writes, and reports `durable: false` on `/api/health`; a write failure after a connected start marks persistence `degraded` while still answering from memory.
+- **Webhook dedupe is in memory.** Dedupe maps for iMessage/SMS and WhatsApp are not persisted, so an event redelivered across a process restart could be processed again. Outbound Linq sends still carry the same deterministic idempotency key per event.
+- **Natural language is pattern-based, not an LLM.** It covers common job/quote/done/paid phrasing plus clarifying questions and ambiguity checks. Unusual wording falls back to the helpful unknown-input message; it never guesses a customer, amount, diagnosis, or payment.
 - **No LLM.** The brain is fixed deterministic rules. No Anthropic/OpenAI dependency, no API keys needed for the brain.
 - **Text only.** Incoming images and audio attachments are ignored. Outbound replies are plain text parts (no effects, reactions, or rich decorations).
 - **Currency detection is prefix-based.** Only the listed country calling codes are mapped; other prefixes fall back to USD, and a sender can always override with `CURRENCY <CODE>`. Amounts store major units with two decimals in the selected currency - no FX conversion is performed.
 - **WhatsApp sandbox limits.** The WhatsApp channel uses Linq's sandbox API (separate key, 100 accepted sends lifetime, free-form replies only within the 24-hour customer window, one send/sec, one webhook per org, one linked phone). It has only been tested offline with mocks; live linking and webhook delivery have not been verified here.
 - **Public `/api/brain` is unauthenticated** by design for the tester, so its sender namespace is separated from SMS and state is capped to the last 5 turns. There is no rate limiting yet; add it before real production traffic.
-- **Free-host limits.** Render's Free web service spins down when idle and only provides one instance; see the Render section above for cold-start and in-memory reset behavior.
+- **Free-host limits.** Render's Free web service spins down when idle and only provides one instance, and Supabase Free projects can pause after about 7 days of inactivity; see the Persistence and Render sections above.
 
 ## Files
 
@@ -310,20 +399,25 @@ fixflow-ai/
 │   ├── app.js          # web tester (same brain, no innerHTML, currency selector)
 │   └── favicon.svg
 ├── src/
-│   ├── index.js        # entry point: config, server listen
+│   ├── index.js        # entry point: config, persistence init, server listen
 │   ├── app.js          # routes, CSP, SMS + WhatsApp webhook orchestration, page render
-│   ├── brain.js        # deterministic command state machine
+│   ├── brain.js        # deterministic command + natural-language state machine
+│   ├── natural.js      # deterministic plain-English parsing and customer matching
+│   ├── store.js        # Supabase PostgREST persistence adapter
+│   ├── persistence.js  # startup hydration, write-through, honest fallback status
 │   ├── currency.js     # country-prefix currency detection and formatting
 │   ├── webhook.js      # Standard Webhooks HMAC verification + replay guard
 │   ├── linq.js         # Linq iMessage/SMS/RCS client + inbound payload extraction
 │   ├── whatsapp.js     # WhatsApp sandbox v1 client + inbound payload extraction
 │   ├── config.js       # env parsing (no secrets logged)
 │   ├── redact.js       # phone/email redaction
-│   └── turns.js        # last-5 turn log (redacted at insert)
+│   └── turns.js        # last-5 turn log (redacted at insert, restorable)
 └── test/
     ├── helpers.js      # ephemeral server, signed webhooks, fake Linq/WhatsApp
     ├── brain.test.js
     ├── currency.test.js
+    ├── natural.test.js      # natural job/quote/done/paid, clarifications, ambiguity
+    ├── persistence.test.js  # fake Supabase restart, fallback, degraded, key safety
     ├── linq.test.js
     ├── webhook.test.js
     ├── whatsapp.test.js
@@ -338,4 +432,4 @@ fixflow-ai/
 4. Create the webhook subscription from your Linq account/dashboard with `target_url` pointing at the public URL `https://<your-service-host>/webhook?version=2026-02-03`, subscribe to `message.received`, optionally bind `phone_numbers`, then put the returned `signing_secret` into `LINQ_WEBHOOK_SECRET`.
 5. Optionally set `LINQ_AGENT_BOT_NUMBERS` to the same E.164 number to ignore events for other lines.
 6. For WhatsApp: open the Linq WhatsApp sandbox dashboard, create and scan the link, send the prefilled `START <code>` message, copy the sandbox API key into `LINQ_WHATSAPP_API_KEY`, create the webhook endpoint targeting `https://<your-service-host>/webhook/whatsapp`, and put its `whsec_...` secret into `LINQ_WHATSAPP_WEBHOOK_SECRET` (for example via Render **Environment**).
-7. A real send/receive smoke test from a phone on the sandbox (iMessage/SMS/RCS and WhatsApp). None of steps 1-7 has been performed; the v2 WhatsApp channel is built and verified offline only, nothing was deployed or committed, and no money was spent.
+7. A real send/receive smoke test from a phone on the sandbox (iMessage/SMS/RCS and WhatsApp). None of steps 1-7 has been performed for v3; the v3 changes (Supabase persistence and natural-language intake) are built and verified offline only, nothing was deployed or committed, and no money was spent.

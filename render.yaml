@@ -28,3 +28,12 @@ services:
         sync: false
       - key: LINQ_WHATSAPP_WEBHOOK_SECRET
         sync: false
+      # Durable persistence via Supabase Free (optional). Leave blank to run
+      # with honest in-memory fallback; state then resets on restart/redeploy.
+      # SUPABASE_URL is the project URL only (no /rest/v1).
+      - key: SUPABASE_URL
+        sync: false
+      # New secret key (sb_secret_...). Legacy SUPABASE_SERVICE_ROLE_KEY (eyJ...)
+      # is also accepted if set manually in the Render Environment tab.
+      - key: SUPABASE_SECRET_KEY
+        sync: false

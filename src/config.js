@@ -28,5 +28,7 @@ export function readConfig(env = process.env) {
     whatsappApiKey: clean(env.LINQ_WHATSAPP_API_KEY),
     whatsappWebhookSecret: clean(env.LINQ_WHATSAPP_WEBHOOK_SECRET),
     whatsappApiBaseUrl: (clean(env.LINQ_WHATSAPP_API_BASE_URL) || DEFAULT_WHATSAPP_BASE_URL).replace(/\/+$/, ''),
+    supabaseUrl: clean(env.SUPABASE_URL),
+    supabaseKey: clean(env.SUPABASE_SECRET_KEY) || clean(env.SUPABASE_SERVICE_ROLE_KEY),
   };
 }

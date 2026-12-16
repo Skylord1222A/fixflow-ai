@@ -147,7 +147,7 @@
   async function sendMessage(rawText) {
     var message = String(rawText || '').trim();
     if (!message) {
-      showError('Type a command first, for example START.');
+      showError('Type a message first, for example START.');
       input.focus();
       return;
     }

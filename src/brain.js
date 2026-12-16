@@ -5,6 +5,15 @@ import {
   formatMoneyForCurrency,
   normalizeCurrencyCode,
 } from './currency.js';
+import {
+  normalizeCustomerTokens,
+  normalizeNaturalAmount,
+  parseNaturalDone,
+  parseNaturalJob,
+  parseNaturalPaid,
+  parseNaturalQuote,
+  stripCustomerTitles,
+} from './natural.js';
 
 const ALLOWED_URGENCIES = ['low', 'normal', 'high', 'urgent'];
 const MAX_CUSTOMER_LENGTH = 80;
@@ -14,6 +23,7 @@ const TICKET_PATTERN = /^FF-(\d{1,6})$/i;
 const MONEY_PATTERN = /^\$?((?:\d{1,3}(?:,\d{3})+|\d+))(?:\.(\d{1,2}))?$/;
 
 export const JOB_EXAMPLE = 'JOB: Jane Doe, brake pads grinding, high';
+export const NATURAL_JOB_EXAMPLE = 'Mrs Ada brought Camry, brake pads noisy, urgent';
 
 function buildStartReply(currencyCode) {
   return [
@@ -157,6 +167,128 @@ function buildReceipt(job, currencyCode) {
   return `Receipt - ${job.id}\n${buildReceiptBody(job, currencyCode)}`;
 }
 
+const FALLBACK_TIMESTAMP = '1970-01-01T00:00:00.000Z';
+const VALID_STATUSES = ['NEW', 'QUOTED', 'DONE', 'PAID'];
+
+function deserializeJob(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const id = normalizeTicketId(raw.id);
+  if (!id) return null;
+  const customer = typeof raw.customer === 'string' ? raw.customer.trim() : '';
+  const issue = typeof raw.issue === 'string' ? raw.issue.trim() : '';
+  if (!customer || !issue) return null;
+
+  const createdAt = typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt))
+    ? raw.createdAt
+    : FALLBACK_TIMESTAMP;
+  const updatedAt = typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
+    ? raw.updatedAt
+    : createdAt;
+  const urgency = ALLOWED_URGENCIES.includes(raw.urgency) ? raw.urgency : 'normal';
+  const status = VALID_STATUSES.includes(raw.status) ? raw.status : 'NEW';
+
+  let quote = null;
+  if (
+    raw.quote
+    && typeof raw.quote === 'object'
+    && Number.isSafeInteger(raw.quote.amountCents)
+    && raw.quote.amountCents > 0
+  ) {
+    quote = {
+      amountCents: raw.quote.amountCents,
+      recordedAt: typeof raw.quote.recordedAt === 'string' && !Number.isNaN(Date.parse(raw.quote.recordedAt))
+        ? raw.quote.recordedAt
+        : createdAt,
+    };
+  }
+
+  const history = Array.isArray(raw.history)
+    ? raw.history
+      .filter((entry) => entry && typeof entry === 'object' && typeof entry.at === 'string' && typeof entry.status === 'string')
+      .map((entry) => {
+        const clean = {
+          at: entry.at,
+          type: typeof entry.type === 'string' ? entry.type : 'note',
+          status: entry.status,
+        };
+        if (typeof entry.note === 'string') clean.note = entry.note;
+        if (Number.isSafeInteger(entry.amountCents)) clean.amountCents = entry.amountCents;
+        if (Number.isSafeInteger(entry.previousAmountCents)) clean.previousAmountCents = entry.previousAmountCents;
+        return clean;
+      })
+    : [];
+  if (history.length === 0) {
+    history.push({ at: createdAt, type: 'created', status: 'NEW', note: 'Created' });
+  }
+
+  return {
+    id,
+    customer,
+    issue,
+    urgency,
+    status,
+    quote,
+    doneAt: typeof raw.doneAt === 'string' && !Number.isNaN(Date.parse(raw.doneAt)) ? raw.doneAt : null,
+    paidAt: typeof raw.paidAt === 'string' && !Number.isNaN(Date.parse(raw.paidAt)) ? raw.paidAt : null,
+    createdAt,
+    updatedAt,
+    history,
+  };
+}
+
+function deserializeWorkspace(raw) {
+  let data = raw;
+  if (typeof data === 'string') {
+    try {
+      data = JSON.parse(data);
+    } catch {
+      return null;
+    }
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+
+  const jobs = new Map();
+  let maxNumber = 0;
+  const list = Array.isArray(data.jobs) ? data.jobs : [];
+  for (const rawJob of list) {
+    const job = deserializeJob(rawJob);
+    if (!job) continue;
+    jobs.set(job.id, job);
+    const number = Number(job.id.slice(3));
+    if (Number.isSafeInteger(number) && number > maxNumber) maxNumber = number;
+  }
+
+  const nextCandidate = Number(data.nextTicket);
+  const nextTicket = Number.isSafeInteger(nextCandidate) && nextCandidate > maxNumber
+    ? nextCandidate
+    : maxNumber + 1;
+  const currency = normalizeCurrencyCode(data.currency) || null;
+
+  return {
+    nextTicket: Math.max(1, nextTicket),
+    jobs,
+    currency,
+  };
+}
+
+function customerMatches(customer, query) {
+  const customerTokens = stripCustomerTitles(normalizeCustomerTokens(customer));
+  const queryTokens = stripCustomerTitles(normalizeCustomerTokens(query));
+  if (customerTokens.length === 0 || queryTokens.length === 0) return false;
+  if (customerTokens.join(' ') === queryTokens.join(' ')) return true;
+  const customerSet = new Set(customerTokens);
+  const querySet = new Set(queryTokens);
+  return queryTokens.every((token) => customerSet.has(token))
+    || customerTokens.every((token) => querySet.has(token));
+}
+
+function isExplicitQuoteCommand(text) {
+  const match = /^QUOTE(?:\s+(\S+))?/i.exec(text);
+  if (!match) return false;
+  if (!match[1]) return true;
+  return /^FF/i.test(match[1]);
+}
+
 export class FixFlowBrain {
   constructor({ now = () => new Date() } = {}) {
     this.now = now;
@@ -167,6 +299,38 @@ export class FixFlowBrain {
     const value = this.now();
     const date = value instanceof Date ? value : new Date(value);
     return date.toISOString();
+  }
+
+  exportWorkspace(senderKey) {
+    const key = normalizeSender(senderKey);
+    const workspace = this.workspaces.get(key);
+    if (!workspace) return null;
+    return {
+      nextTicket: workspace.nextTicket,
+      currency: workspace.currency || null,
+      jobs: [...workspace.jobs.values()].map((job) => structuredClone(job)),
+    };
+  }
+
+  exportAllWorkspaces() {
+    return [...this.workspaces.keys()].map((senderKey) => ({
+      senderKey,
+      data: this.exportWorkspace(senderKey),
+    }));
+  }
+
+  restoreWorkspaces(entries = []) {
+    let restored = 0;
+    for (const entry of entries) {
+      const rawKey = entry?.senderKey ?? entry?.sender_key;
+      const senderKey = normalizeSender(typeof rawKey === 'string' ? rawKey : '');
+      if (!senderKey) continue;
+      const workspace = deserializeWorkspace(entry?.data ?? entry?.workspace);
+      if (!workspace) continue;
+      this.workspaces.set(senderKey, workspace);
+      restored += 1;
+    }
+    return restored;
   }
 
   _workspace(senderKey) {
@@ -233,14 +397,35 @@ export class FixFlowBrain {
     if (upper === 'START') return this._result('start', buildStartReply(this._currencyFor(senderKey)));
     if (upper === 'LIST') return this._handleList(senderKey);
     if (/^CURRENCY\b/i.test(text)) return this._handleCurrency(senderKey, text);
-    if (/^JOB\b/i.test(text)) return this._handleJob(senderKey, text);
-    if (/^QUOTE\b/i.test(text)) return this._handleQuote(senderKey, text);
+    if (/^JOB\b/i.test(text)) {
+      if (!/^JOB\s*:/i.test(text)) {
+        const naturalDone = this._handleNaturalDone(senderKey, text);
+        if (naturalDone) return naturalDone;
+        const naturalPaid = this._handleNaturalPaid(senderKey, text);
+        if (naturalPaid) return naturalPaid;
+      }
+      return this._handleJob(senderKey, text);
+    }
+    if (/^QUOTE\b/i.test(text)) {
+      if (!isExplicitQuoteCommand(text)) {
+        const naturalQuote = this._handleNaturalQuote(senderKey, text);
+        if (naturalQuote) return naturalQuote;
+      }
+      return this._handleQuote(senderKey, text);
+    }
     if (/^STATUS\b/i.test(text)) return this._handleStatus(senderKey, text);
     if (/^DONE\b/i.test(text)) return this._handleDone(senderKey, text);
     if (/^PAID\b/i.test(text)) return this._handlePaid(senderKey, text);
     if (/^LIST\b/i.test(text)) {
       return this._result('list_format_error', 'Send LIST by itself to see open jobs.\nExample: LIST');
     }
+
+    const naturalDone = this._handleNaturalDone(senderKey, text);
+    if (naturalDone) return naturalDone;
+    const naturalPaid = this._handleNaturalPaid(senderKey, text);
+    if (naturalPaid) return naturalPaid;
+    const naturalJob = this._handleNaturalJob(senderKey, text);
+    if (naturalJob) return naturalJob;
     return this._result('unknown', UNKNOWN_INPUT_REPLY);
   }
 
@@ -300,6 +485,11 @@ export class FixFlowBrain {
       );
     }
 
+    const created = this._createJob(senderKey, { customer, issue, urgency });
+    return this._result('job_created', created.reply, created.ticketId);
+  }
+
+  _createJob(senderKey, { customer, issue, urgency, urgencyDefaulted = false }) {
     const workspace = this._workspace(senderKey);
     const ticketId = `FF-${String(workspace.nextTicket).padStart(3, '0')}`;
     workspace.nextTicket += 1;
@@ -320,18 +510,62 @@ export class FixFlowBrain {
     };
     workspace.jobs.set(ticketId, job);
 
-    return this._result(
-      'job_created',
-      [
+    const urgencyLine = urgencyDefaulted
+      ? `Urgency: ${urgency} (defaulted - include low, normal, high, or urgent)`
+      : `Urgency: ${urgency}`;
+    return {
+      ticketId,
+      job,
+      reply: [
         `Job ${ticketId} created - status NEW.`,
         `Customer: ${customer}`,
         `Issue: ${issue}`,
-        `Urgency: ${urgency}`,
+        urgencyLine,
         '',
         `Add a quote with: QUOTE ${ticketId} 250`,
       ].join('\n'),
-      ticketId,
-    );
+    };
+  }
+
+  _handleNaturalJob(senderKey, text) {
+    const parsed = parseNaturalJob(text);
+    if (!parsed) return null;
+
+    if (parsed.type === 'job_clarify') {
+      if (parsed.missing === 'customer') {
+        return this._result(
+          'job_clarify_customer',
+          `Who is the customer for this job?\nInclude the customer, issue, and urgency, for example:\n${NATURAL_JOB_EXAMPLE}`,
+        );
+      }
+      const who = parsed.customer ? ` for ${parsed.customer}` : '';
+      return this._result(
+        'job_clarify_issue',
+        `What is the issue${who}?\nInclude the customer, issue, and urgency, for example:\n${NATURAL_JOB_EXAMPLE}`,
+      );
+    }
+
+    if (parsed.customer.length > MAX_CUSTOMER_LENGTH) {
+      return this._result(
+        'job_format_error',
+        `Customer name is too long (max ${MAX_CUSTOMER_LENGTH} characters).\nExample: ${NATURAL_JOB_EXAMPLE}`,
+      );
+    }
+    if (parsed.issue.length > MAX_ISSUE_LENGTH) {
+      return this._result(
+        'job_format_error',
+        `Issue description is too long (max ${MAX_ISSUE_LENGTH} characters).\nExample: ${NATURAL_JOB_EXAMPLE}`,
+      );
+    }
+
+    const created = this._createJob(senderKey, {
+      customer: parsed.customer,
+      issue: parsed.issue,
+      urgency: parsed.urgency,
+      urgencyDefaulted: parsed.urgencyDefaulted,
+    });
+    const reply = `${created.reply}\nOr in plain English: quote 45000 for ${parsed.customer}`;
+    return this._result('job_created', reply, created.ticketId);
   }
 
   _handleQuote(senderKey, text) {
@@ -356,6 +590,10 @@ export class FixFlowBrain {
       );
     }
 
+    return this._applyQuote(job, cents, currency);
+  }
+
+  _applyQuote(job, cents, currency) {
     if (job.status === 'PAID') {
       return this._result(
         'quote_locked',
@@ -409,6 +647,116 @@ export class FixFlowBrain {
     );
   }
 
+  _resolveCustomer(senderKey, query) {
+    const workspace = this.workspaces.get(senderKey);
+    const jobs = workspace ? [...workspace.jobs.values()] : [];
+    const matches = jobs.filter((job) => customerMatches(job.customer, query));
+    if (matches.length === 0) return { status: 'not_found', customer: query };
+    let candidates = matches;
+    if (matches.length > 1) {
+      const active = matches.filter((job) => job.status !== 'PAID');
+      if (active.length > 0) candidates = active;
+    }
+    if (candidates.length > 1) {
+      return { status: 'ambiguous', customer: query, jobs: candidates };
+    }
+    return { status: 'matched', customer: query, job: candidates[0] };
+  }
+
+  _customerFailure(resolved, action) {
+    if (resolved.status === 'matched') return null;
+    if (resolved.status === 'ambiguous') {
+      const hint = action === 'quote'
+        ? 'QUOTE FF-001 45000'
+        : action === 'done'
+          ? 'DONE FF-001'
+          : 'PAID FF-001';
+      return this._result(
+        'customer_ambiguous',
+        [
+          `Multiple jobs match "${resolved.customer}":`,
+          ...resolved.jobs.map((job) => `${job.id} | ${job.status} | ${job.customer} | ${job.issue}`),
+          '',
+          `Use the ticket number instead: ${hint}`,
+        ].join('\n'),
+      );
+    }
+    return this._result(
+      'customer_not_found',
+      `I couldn't find an open job for "${resolved.customer}".\nSend LIST to see open jobs, or create one like:\n${NATURAL_JOB_EXAMPLE}`,
+    );
+  }
+
+  _handleNaturalQuote(senderKey, text) {
+    const parsed = parseNaturalQuote(text);
+    if (!parsed) return null;
+    const currency = this._currencyFor(senderKey);
+
+    if (parsed.type === 'quote_clarify') {
+      if (parsed.missing === 'amount') {
+        const who = parsed.customer ? ` for ${parsed.customer}` : '';
+        return this._result(
+          'quote_clarify_amount',
+          `What amount should I quote${who}?\nExample: quote 45000 for ${parsed.customer || 'Mrs Ada'}`,
+        );
+      }
+      if (parsed.missing === 'customer') {
+        const amount = (parsed.amountRaw || '45000').trim();
+        return this._result(
+          'quote_clarify_customer',
+          `Who is the quote for?\nExample: quote ${amount} for Mrs Ada`,
+        );
+      }
+      return this._result(
+        'quote_clarify_customer_and_amount',
+        'Who is the quote for, and what amount?\nExample: quote 45000 for Mrs Ada',
+      );
+    }
+
+    const cents = parseAmountToCents(normalizeNaturalAmount(parsed.amountRaw));
+    if (cents === null) {
+      return this._result(
+        'quote_amount_error',
+        `I couldn't read that amount. Use a positive ${currency} amount like 45000 or 45000.50.\nExample: quote 45000 for ${parsed.customer}`,
+      );
+    }
+
+    const resolved = this._resolveCustomer(senderKey, parsed.customer);
+    const failure = this._customerFailure(resolved, 'quote');
+    if (failure) return failure;
+    return this._applyQuote(resolved.job, cents, currency);
+  }
+
+  _handleNaturalDone(senderKey, text) {
+    const parsed = parseNaturalDone(text);
+    if (!parsed) return null;
+    if (parsed.type === 'done_clarify') {
+      return this._result(
+        'done_clarify_customer',
+        "Which customer's job is done?\nExample: Mrs Ada job done",
+      );
+    }
+    const resolved = this._resolveCustomer(senderKey, parsed.customer);
+    const failure = this._customerFailure(resolved, 'done');
+    if (failure) return failure;
+    return this._applyDone(senderKey, resolved.job);
+  }
+
+  _handleNaturalPaid(senderKey, text) {
+    const parsed = parseNaturalPaid(text);
+    if (!parsed) return null;
+    if (parsed.type === 'paid_clarify') {
+      return this._result(
+        'paid_clarify_customer',
+        'Which customer paid?\nExample: Mrs Ada paid',
+      );
+    }
+    const resolved = this._resolveCustomer(senderKey, parsed.customer);
+    const failure = this._customerFailure(resolved, 'paid');
+    if (failure) return failure;
+    return this._applyPaid(senderKey, resolved.job);
+  }
+
   _handleStatus(senderKey, text) {
     const match = /^STATUS\s+(\S+)$/i.exec(text);
     if (!match) {
@@ -426,9 +774,11 @@ export class FixFlowBrain {
     }
     const found = this._lookup(senderKey, 'DONE', match[1]);
     if (found.error) return found.error;
-    const { job } = found;
-    const currency = this._currencyFor(senderKey);
+    return this._applyDone(senderKey, found.job);
+  }
 
+  _applyDone(senderKey, job) {
+    const currency = this._currencyFor(senderKey);
     if (job.status === 'NEW') {
       return this._result(
         'done_needs_quote',
@@ -466,9 +816,11 @@ export class FixFlowBrain {
     }
     const found = this._lookup(senderKey, 'PAID', match[1]);
     if (found.error) return found.error;
-    const { job } = found;
-    const currency = this._currencyFor(senderKey);
+    return this._applyPaid(senderKey, found.job);
+  }
 
+  _applyPaid(senderKey, job) {
+    const currency = this._currencyFor(senderKey);
     if (job.status === 'NEW' || job.status === 'QUOTED') {
       return this._result(
         'paid_needs_done',

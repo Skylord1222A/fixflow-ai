@@ -189,6 +189,7 @@ function loadPublicFiles(publicDir) {
 export function createRequestHandler({
   brain = createBrain(),
   turns = createTurnLog({ limit: TURNS_LIMIT }),
+  persistence = null,
   linq = null,
   webhookSecret = '',
   botNumbers = [],
@@ -216,6 +217,50 @@ export function createRequestHandler({
     return value instanceof Date ? value : new Date(value);
   };
   const nowIso = () => toDate().toISOString();
+
+  function persistenceStatus() {
+    if (persistence && typeof persistence.status === 'function') {
+      try {
+        return persistence.status();
+      } catch {
+        return { backend: 'memory', durable: false, status: 'unavailable' };
+      }
+    }
+    return { backend: 'memory', durable: false, status: 'not_configured' };
+  }
+
+  function exportWorkspace(sender) {
+    if (!brain || typeof brain.exportWorkspace !== 'function') return null;
+    try {
+      return brain.exportWorkspace(sender);
+    } catch {
+      return null;
+    }
+  }
+
+  async function persistResult({ sender, before, after, turn }) {
+    if (!persistence) return;
+    const tasks = [];
+    if (
+      typeof persistence.saveWorkspace === 'function'
+      && after
+      && JSON.stringify(before) !== JSON.stringify(after)
+    ) {
+      tasks.push(Promise.resolve()
+        .then(() => persistence.saveWorkspace(sender, after))
+        .catch((error) => {
+          logger.error(`[fixflow] persistence save failed: ${redactSensitive(String(error?.message || error))}`);
+        }));
+    }
+    if (typeof persistence.appendTurn === 'function' && turn) {
+      tasks.push(Promise.resolve()
+        .then(() => persistence.appendTurn(turn))
+        .catch((error) => {
+          logger.error(`[fixflow] persistence turn failed: ${redactSensitive(String(error?.message || error))}`);
+        }));
+    }
+    if (tasks.length > 0) await Promise.all(tasks);
+  }
 
   function rememberEvent(eventId, record) {
     if (events.has(eventId)) events.delete(eventId);
@@ -297,6 +342,7 @@ export function createRequestHandler({
 
     rememberEvent(eventId, { status: 'processing', at: nowIso() });
 
+    const beforeWorkspace = exportWorkspace(inbound.sender);
     let result;
     try {
       result = brain.respond(inbound.sender, inbound.text);
@@ -304,8 +350,9 @@ export function createRequestHandler({
       events.delete(eventId);
       throw error;
     }
+    const afterWorkspace = exportWorkspace(inbound.sender);
 
-    turns.add({
+    const turn = turns.add({
       at: nowIso(),
       channel: 'sms',
       sender: inbound.sender,
@@ -321,6 +368,13 @@ export function createRequestHandler({
       idempotencyKey: `fixflow-${eventId}`,
     };
     rememberEvent(eventId, { status: 'pending_send', at: nowIso(), sendArgs });
+
+    await persistResult({
+      sender: inbound.sender,
+      before: beforeWorkspace,
+      after: afterWorkspace,
+      turn,
+    });
 
     try {
       await linq.sendText(sendArgs);
@@ -398,6 +452,7 @@ export function createRequestHandler({
 
     rememberWhatsappEvent(eventId, { status: 'processing', at: nowIso() });
 
+    const beforeWorkspace = exportWorkspace(senderKey);
     let result;
     try {
       result = brain.respond(senderKey, inbound.text);
@@ -405,8 +460,9 @@ export function createRequestHandler({
       whatsappEvents.delete(eventId);
       throw error;
     }
+    const afterWorkspace = exportWorkspace(senderKey);
 
-    turns.add({
+    const turn = turns.add({
       at: nowIso(),
       channel: 'whatsapp',
       sender: senderKey,
@@ -422,6 +478,13 @@ export function createRequestHandler({
       idempotencyKey: `fixflow-wa-${eventId}`,
     };
     rememberWhatsappEvent(eventId, { status: 'pending_send', at: nowIso(), sendArgs });
+
+    await persistResult({
+      sender: senderKey,
+      before: beforeWorkspace,
+      after: afterWorkspace,
+      turn,
+    });
 
     try {
       await whatsapp.sendText(sendArgs);
@@ -491,11 +554,13 @@ export function createRequestHandler({
     }
 
     const webSender = `${WEB_SENDER_PREFIX}${sender.toLowerCase()}`;
+    const beforeWorkspace = exportWorkspace(webSender);
     if (requestedCurrency && typeof brain.setCurrency === 'function') {
       brain.setCurrency(webSender, requestedCurrency);
     }
     const result = brain.respond(webSender, body.message);
-    turns.add({
+    const afterWorkspace = exportWorkspace(webSender);
+    const turn = turns.add({
       at: nowIso(),
       channel: 'web',
       sender: webSender,
@@ -503,6 +568,12 @@ export function createRequestHandler({
       reply: result.reply,
       intent: result.intent,
       ticketId: result.ticketId,
+    });
+    await persistResult({
+      sender: webSender,
+      before: beforeWorkspace,
+      after: afterWorkspace,
+      turn,
     });
 
     const payload = { ok: true, reply: result.reply, intent: result.intent };
@@ -534,6 +605,7 @@ export function createRequestHandler({
           version: '0.1.0',
           brain: 'deterministic',
           time: nowIso(),
+          persistence: persistenceStatus(),
           integrations: {
             linqWebhookSecretConfigured: Boolean(webhookSecret),
             linqApiTokenConfigured: linqConfigured,

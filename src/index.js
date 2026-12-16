@@ -3,6 +3,8 @@ import { createRequestHandler } from './app.js';
 import { createBrain } from './brain.js';
 import { readConfig } from './config.js';
 import { createLinqClient } from './linq.js';
+import { createPersistence } from './persistence.js';
+import { createSupabaseStore } from './store.js';
 import { createTurnLog } from './turns.js';
 import { createWhatsappClient } from './whatsapp.js';
 
@@ -15,9 +17,25 @@ const whatsapp = createWhatsappClient({
   apiKey: config.whatsappApiKey,
   baseUrl: config.whatsappApiBaseUrl,
 });
+
+const brain = createBrain();
+const turns = createTurnLog();
+const store = createSupabaseStore({
+  url: config.supabaseUrl,
+  key: config.supabaseKey,
+});
+const persistence = createPersistence({
+  store,
+  brain,
+  turns,
+  logger: console,
+});
+await persistence.init();
+
 const handler = createRequestHandler({
-  brain: createBrain(),
-  turns: createTurnLog(),
+  brain,
+  turns,
+  persistence,
   linq,
   webhookSecret: config.linqWebhookSecret,
   botNumbers: config.botNumbers,
@@ -33,8 +51,10 @@ server.on('error', (error) => {
 });
 
 server.listen(config.port, '0.0.0.0', () => {
+  const persistenceInfo = persistence.status();
   console.log(`[fixflow] listening on 0.0.0.0:${config.port}`);
-  console.log(`[fixflow] deterministic brain ready; state is in memory`);
+  console.log('[fixflow] deterministic brain ready');
+  console.log(`[fixflow] persistence: ${persistenceInfo.status} (${persistenceInfo.durable ? 'durable via Supabase' : 'memory only'})`);
   console.log(`[fixflow] SMS CTA: ${config.smsNumber ? 'live' : 'placeholder (LINQ_SMS_NUMBER not set)'}`);
   console.log(`[fixflow] webhook verification: ${config.linqWebhookSecret ? 'configured' : 'not configured'}`);
   console.log(`[fixflow] Linq reply sending: ${config.linqApiToken ? 'configured' : 'not configured'}`);
