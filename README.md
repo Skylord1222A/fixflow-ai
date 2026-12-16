@@ -1,8 +1,8 @@
 # FixFlow AI
 
-Text-to-job workbench for service shops (mechanics, electricians, plumbers). Shop owners run jobs over iMessage, RCS, or SMS with no app and no login. FixFlow AI replies in the same thread, typically in seconds, and never invents a confirmation or a payment.
+Text-to-job workbench for service shops (mechanics, electricians, plumbers). Shop owners run jobs over iMessage, RCS, or SMS - plus a WhatsApp sandbox channel sharing the same brain and state - with no app and no login. FixFlow AI replies in the same thread, typically in seconds, and never invents a confirmation or a payment.
 
-Built for the Linq **Merry Shipmas** track. Deterministic brain, zero runtime dependencies, in-memory state, and a Render Free web service Blueprint for public deployment.
+Built for the Linq **Merry Shipmas** track. Deterministic brain, zero runtime dependencies, in-memory state, and a Render Free web service Blueprint for public deployment. v2 adds per-sender currency detection/overrides and the WhatsApp sandbox channel without changing the live iMessage/SMS/RCS flow.
 
 ## Run locally
 
@@ -21,11 +21,42 @@ Copy `.env.example` to `.env` and fill in your own values when you have a Linq s
 
 ## What works without any Linq credentials
 
-- `GET /` - public companion page, zero login wall, SMS START button above the fold (placeholder until `LINQ_SMS_NUMBER` is set).
+- `GET /` - public companion page, zero login wall, SMS START button above the fold (placeholder until `LINQ_SMS_NUMBER` is set), and a web tester with an NGN-default currency selector.
 - `GET /api/health` - 200 JSON with integration flags only (no secrets, no phone numbers).
 - `GET /api/turns` - last 5 turns with phone numbers and emails redacted.
-- `POST /api/brain` - web tester that runs the exact same deterministic brain as SMS.
-- `npm test` - offline test suite with a fake Linq transport and signed webhook fixtures.
+- `POST /api/brain` - web tester that runs the exact same deterministic brain as SMS and WhatsApp.
+- `npm test` - offline test suite with fake Linq/WhatsApp transports and signed webhook fixtures.
+
+## Currency
+
+Amounts are stored as integer cents and formatted at render time in the sender's currency, so every surface matches:
+
+| Surface | Formats in sender currency |
+| --- | --- |
+| `START` | States the active currency and shows the example amount (for example `₦250.00`) |
+| `QUOTE` | `Quote recorded for FF-001: ₦250.00.` and the customer-ready quote |
+| `STATUS` | `Quote:` line plus history notes (`Quote set at ...`, `Quote updated from ... to ...`) |
+| `DONE` | Completion report quote line |
+| `PAID` | Receipt payment and quote lines |
+| `LIST` | Quote column for each open job |
+| Companion page | Currency examples, selected tester currency, and command reference |
+
+Auto-detection from the sender's phone country prefix (each sender has their own workspace; `CURRENCY <CODE>` overrides that sender only):
+
+| Sender prefix | Currency | Example for amount `250` |
+| --- | --- | --- |
+| `+234` | `NGN` (Nigerian Naira) | `₦250.00` |
+| `+1` | `USD` (US Dollar) | `$250.00` |
+| `+44` | `GBP` (British Pound) | `£250.00` |
+| `+233` | `GHS` (Ghanaian Cedi) | `GHS 250.00` |
+| `+254` | `KES` (Kenyan Shilling) | `KES 250.00` |
+| `+27` | `ZAR` (South African Rand) | `ZAR 250.00` |
+| any other prefix / unknown / username | `USD` fallback | `$250.00` |
+
+- `CURRENCY NGN` / `CURRENCY USD` (also `GBP`, `GHS`, `KES`, `ZAR`) sets a persistent per-sender override.
+- Changing currency re-renders existing quotes and history notes in the new currency; it does not re-record the quote.
+- Invalid codes return a helpful `currency_format_error` listing supported codes and leave the currency unchanged.
+- The web tester defaults to `NGN`; its selector sends an optional `currency` field on `POST /api/brain` and syncs from the `currency` response field (so typing `CURRENCY USD` updates the selector). New demo shops reset to `NGN`.
 
 ## Commands
 
@@ -33,23 +64,25 @@ Commands are case-insensitive. Whitespace is collapsed. Tickets are `FF-001`, `F
 
 | You text | Result |
 | --- | --- |
-| `START` | Welcome + example (`JOB: Jane Doe, brake pads grinding, high`) + command list |
+| `START` | Welcome + example (`JOB: Jane Doe, brake pads grinding, high`) + command list, including the active currency |
 | `JOB: <customer>, <issue>, <urgency>` | Creates next ticket as `NEW`. Urgency: `low`, `normal`, `high`, `urgent` |
-| `QUOTE FF-001 <amount>` | Records quote, status `QUOTED`, returns customer-ready quote text. Allowed in `NEW` or `QUOTED` (revision); rejected after `DONE`/`PAID` |
+| `QUOTE FF-001 <amount>` | Records quote in the sender's currency, status `QUOTED`, returns customer-ready quote text. Allowed in `NEW` or `QUOTED` (revision); rejected after `DONE`/`PAID` |
 | `STATUS FF-001` | Status, customer, issue, urgency, quote, history trail |
 | `DONE FF-001` | Requires a quote first. Sets `DONE`, returns completion report; states payment is not recorded yet |
 | `PAID FF-001` | Requires `DONE` first. Sets `PAID`, returns receipt text. Repeated `PAID` returns the receipt without recording a second payment |
-| `LIST` | Open jobs (everything not `PAID`) for that sender only |
+| `LIST` | Open jobs (everything not `PAID`) for that sender only, quotes in the sender's currency |
+| `CURRENCY NGN` / `CURRENCY USD` | Sets a per-sender display currency override (`NGN`, `USD`, `GBP`, `GHS`, `KES`, `ZAR` supported) |
 | anything else | Helpful error with an example; no state change |
 
 Guard rails (tested):
 
 - `PAID` before `DONE` is refused: "is not marked DONE yet, so no payment was recorded."
 - `DONE` before `QUOTE` is refused: "No completion was recorded."
-- Quote revisions are recorded in history (`Quote updated from $A to $B`).
+- Quote revisions are recorded in history (`Quote updated from $A to $B`, or the sender's currency symbol/code).
 - Sending `QUOTE` with the same amount is a no-op.
 - `DONE`/`PAID` are terminal for quoting; `PAID` is terminal for `DONE`.
 - `START`, `LIST`, `QUOTE`, `DONE`, `PAID`, `STATUS` never fabricate a ticket, payment, or confirmation.
+- `CURRENCY` overrides affect only that sender's workspace and never leak across senders.
 
 ## HTTP API
 
@@ -77,11 +110,11 @@ Returns `{ "turns": [...], "count": n, "limit": 5 }`. Only the latest 5 turns. E
 
 ### `POST /api/brain`
 
-Request: `{"sender":"demo-shop","message":"START"}` (`sender` optional, defaults to a shared `web-demo`; `message` required, max 1000 chars). `sender` is truncated/rejected above 128 chars or with control characters.
+Request: `{"sender":"demo-shop","message":"START","currency":"NGN"}` (`sender` optional, defaults to a shared `web-demo`; `message` required, max 1000 chars; `currency` optional, one of `NGN`, `USD`, `GBP`, `GHS`, `KES`, `ZAR`). `sender` is rejected above 128 chars or with control characters; an invalid `currency` returns 400 `invalid_currency`.
 
-Response: `{"ok":true,"reply":"...","intent":"start"}`, plus `ticketId` when a ticket is involved. Errors are 400 JSON with `error` and `hint`.
+Response: `{"ok":true,"reply":"...","intent":"start","currency":"NGN"}`, plus `ticketId` when a ticket is involved. Errors are 400 JSON with `error` and `hint`.
 
-The web tester always runs under a `web:` sender namespace (lowercased), for example `web:demo-shop`. It cannot reach any phone-number tenant or another sender's tickets. `POST /api/brain` is for the public tester; in-memory state resets on restart.
+The web tester always runs under a `web:` sender namespace (lowercased), for example `web:demo-shop`, which defaults to `NGN`. It cannot reach any phone-number tenant or another sender's tickets. `POST /api/brain` is for the public tester; in-memory state resets on restart.
 
 ### `POST /webhook`
 
@@ -119,7 +152,34 @@ Both documented `message.received` shapes are extracted (see `src/linq.js`):
 - `2026-02-03`: `data.chat.id`, `data.chat.is_group`, `data.chat.owner_handle.handle`, `data.id`, `data.direction`, `data.sender_handle.handle`, `data.sender_handle.is_me`, `data.parts`, `data.service`
 - `2025-01-01` (used by `linq-team/ai-agent-example`): `data.chat_id`, `data.is_group`, `data.from`, `data.from_handle.is_me`, `data.is_from_me`, `data.message.id`, `data.message.parts`, `data.recipient_phone`, `data.recipient_handle.handle`
 
-Only `text` parts are read, joined with newlines. Media is ignored in v1.
+Only `text` parts are read, joined with newlines. Media is ignored.
+
+### `POST /webhook/whatsapp`
+
+The WhatsApp sandbox channel reuses the same deterministic brain, state machine, turn log, and Standard Webhooks verifier, with separate WhatsApp environment variables and a separate dedupe map. It never sends through the iMessage/SMS/RCS partner API.
+
+- Signature: same Standard Webhooks rules as `/webhook` (`webhook-id`, `webhook-timestamp`, `webhook-signature`, `whsec_...` secret from `LINQ_WHATSAPP_WEBHOOK_SECRET`, 300-second guard).
+- Event envelope read: `{id, type, timestamp, data}` where `type` must be `message.received`.
+- Inbound fields read: `data.chat_id`, `data.customer`, `data.customer_kind`, and the fresh `data.message` snapshot (`id`, `direction`, `parts`, `from`). Text parts use `{type:"text", body:"..."}`.
+- Outbound replies: `POST {base}/chats/{chat_id}/messages` with `Authorization: Bearer <LINQ_WHATSAPP_API_KEY>`, `Content-Type: application/json`, optional `Idempotency-Key`, and body `{"parts":[{"type":"text","body":"..."}]}`. Default base is `https://whatsapp.messages.api.linqapp.com/v1`; successful `202` JSON is returned as-is.
+
+| Condition | Status | Body |
+| --- | --- | --- |
+| WhatsApp webhook secret not configured | 503 | `{"error":"whatsapp_webhook_not_configured"}` |
+| Bad/missing/stale signature | 401 | `{"error":"invalid_signature"}` |
+| Invalid JSON / payload | 400 | `{"error":"invalid_payload"}` |
+| Non-`message.received` event | 200 | `{"received":true,"ignored":"unsupported_event"}` |
+| Outbound (`direction: "outbound"`) message | 200 | `{"received":true,"ignored":"own_message"}` |
+| Missing/blank text (media-only etc.) | 200 | `{"received":true,"ignored":"non_text_message"}` |
+| WhatsApp API key missing | 503 | `{"error":"whatsapp_not_configured"}` |
+| Processed and reply sent | 200 | `{"received":true,"duplicate":false,"intent":"..."}` |
+| Duplicate `id` already handled | 200 | `{"received":true,"duplicate":true}` |
+| Duplicate while first delivery is mid-send | 200 | `{"received":true,"duplicate":true,"processing":true}` |
+| Reply send failed | 500 | `{"error":"reply_send_failed"}` |
+
+Duplicate delivery uses the event `id` (falling back to the verified `webhook-id`). Retries after a failed send resend the stored reply with the same `Idempotency-Key` (`fixflow-wa-<event_id>`) and never re-run the brain.
+
+WhatsApp sender keys are canonicalized as `whatsapp:+<digits>` for phone customers (so country-prefix currency detection works, for example `+234` -> `NGN`) or `whatsapp:<username>` for username customers (unknown prefix -> `USD`). Turns log channel `whatsapp` and redact raw phone numbers the same way as SMS.
 
 ## Linq integration (for when you connect a sandbox)
 
@@ -134,13 +194,29 @@ The only fields this repo sends to Linq are `message.parts` (text part only) and
 
 `src/linq.js` exposes `createLinqClient({ apiToken, baseUrl, fetchImpl, timeoutMs })`. Network failures throw a status-only error; the bearer token, request body, and phone numbers are never included in errors or logs.
 
+### WhatsApp sandbox integration (built from the docs, not yet live)
+
+Source read before coding: `https://docs.linqapp.com/channel/whatsapp/llms.txt` (and its linked WhatsApp sandbox, authentication, concepts, sending, webhooks, events, and OpenAPI pages).
+
+- Sandbox page: `https://zero.linqapp.com/sandbox/whatsapp`.
+- Auth: sandbox API key `sk_sbx_...` (shown once when link is created; resetting invalidates the old key). This is separate from the iMessage/SMS/RCS `LINQ_API_TOKEN`.
+- Base URL: `https://whatsapp.messages.api.linqapp.com/v1`.
+- Send endpoint used: `POST /v1/chats/{chat}/messages` with `Idempotency-Key` header and body `{"parts":[{"type":"text","body":"..."}]}`; documented response `AcceptedMessage` (`202`).
+- Webhook registration used: `POST https://whatsapp.messages.api.linqapp.com/v1/webhook_endpoints` with `Authorization: Bearer <sandbox key>` and JSON `{"url":"https://<your-service-host>/webhook/whatsapp"}`; response returns the endpoint `id` and signing `secret` (`whsec_...`) once. Optional `event_kinds: ["message.received"]` restricts delivery to inbound messages.
+- Webhook events use Standard Webhooks signatures, so the existing `src/webhook.js` verifier is reused.
+- Sandbox constraints documented: one linked phone per org; QR/link valid for 30 minutes; first visit turns the sandbox on; 100 accepted sends per org lifetime; free-form replies only within the 24-hour customer window (a `START <code>` message counts); at most one send per second per org; one webhook endpoint per org; 30-day sandbox content/event history; `STOP` ends the link, key, and webhooks.
+- `src/whatsapp.js` exposes `createWhatsappClient({ apiKey, baseUrl, fetchImpl, timeoutMs })`; errors carry only the HTTP status, never the key, message text, or customer id.
+
+None of the WhatsApp code has been exercised against a live Linq sandbox in this repo; offline tests use signed fixtures and a fake WhatsApp transport.
+
 ## Public page
 
 `GET /` is a single hand-built HTML page served from `public/` with a strict CSP (`default-src 'self'; script-src 'self'; style-src 'self'; ...`). No inline scripts or styles.
 
 - With a valid E.164 `LINQ_SMS_NUMBER`: the hero CTA is `<a id="text-start" href="sms:+1...?&body=START" data-sms-state="live">` and the top badge reads `TEXT-TO-JOB LIVE`.
 - Without one: the CTA has `data-sms-state="pending"`, `aria-disabled="true"`, `href="#sandbox-pending"`, the label `SMS START button pending`, and a visible note that the sandbox number is pending. It never pretends to be a live SMS link.
-- The web tester uses `textContent` only, persists a random `shop-xxxx` client ID in `localStorage`, and calls `POST /api/brain`.
+- The web tester uses `textContent` only, persists a random `shop-xxxx` client ID in `localStorage`, and calls `POST /api/brain`. Its currency selector defaults to `NGN`, persists the chosen currency locally, sends `currency` with each message, and resets to `NGN` on **New demo shop**.
+- The hero phone visual and command table show currency examples (`₦250.00`, `$250.00`, `£250.00`, `GHS 250.00`, `KES 250.00`, `ZAR 250.00`) and the `CURRENCY NGN` override row.
 
 ## Environment variables
 
@@ -148,12 +224,15 @@ The only fields this repo sends to Linq are `message.parts` (text part only) and
 | --- | --- |
 | `PORT` | Local port (default 3000). On Render, Render injects `PORT` (default 10000); do not set it yourself |
 | `LINQ_SMS_NUMBER` | E.164 number used for the public `sms:` CTA and shown as the SMS line. Leave blank until you have your sandbox number |
-| `LINQ_API_TOKEN` | Bearer token for sending Linq messages |
+| `LINQ_API_TOKEN` | Bearer token for sending Linq iMessage/SMS/RCS messages |
 | `LINQ_WEBHOOK_SECRET` | `whsec_...` signing secret from the Linq webhook subscription |
 | `LINQ_AGENT_BOT_NUMBERS` | Optional comma-separated E.164 allowlist of bot lines; leave blank to accept webhook events for any line |
 | `LINQ_API_BASE_URL` | Optional override; defaults to `https://api.linqapp.com/api/partner/v3` |
+| `LINQ_WHATSAPP_API_KEY` | WhatsApp sandbox API key (`sk_sbx_...`). Leave blank until you link the sandbox |
+| `LINQ_WHATSAPP_WEBHOOK_SECRET` | `whsec_...` signing secret returned when the WhatsApp webhook endpoint is created |
+| `LINQ_WHATSAPP_API_BASE_URL` | Optional override; defaults to `https://whatsapp.messages.api.linqapp.com/v1` |
 
-Secrets are read server-side only and are never rendered into HTML, API responses, or logs. The server logs only configuration booleans.
+Secrets are read server-side only and are never rendered into HTML, API responses, or logs. The server logs only configuration booleans (including separate WhatsApp webhook/reply booleans). `.env.example` contains blank placeholders only; never commit `.env`.
 
 ## Deploy to Render (free web service)
 
@@ -186,11 +265,14 @@ Free-tier caveats before using this for live SMS:
    - `LINQ_API_TOKEN` - your Linq Partner API bearer token.
    - `LINQ_WEBHOOK_SECRET` - the `whsec_...` signing secret. If you do not have it yet, leave it blank if the form allows (or use a temporary placeholder such as `whsec_pending`) and replace it in step 7.
    - `LINQ_AGENT_BOT_NUMBERS` - optional; enter the same E.164 number as `LINQ_SMS_NUMBER` to accept events only for that line (or a comma-separated list). You can also leave it out and add it later under **Environment**.
+   - `LINQ_WHATSAPP_API_KEY` - optional; your WhatsApp sandbox `sk_sbx_...` key. Leave blank until the sandbox is linked.
+   - `LINQ_WHATSAPP_WEBHOOK_SECRET` - optional; the `whsec_...` secret returned when you create the WhatsApp webhook endpoint. Leave blank until then.
    - Do not add `PORT`; Render injects it.
 5. Review the plan (one Free web service named `fixflow-ai`, region Oregon) and click **Deploy Blueprint**.
 6. When the logs show `[fixflow] listening on 0.0.0.0:...`, open the service URL shown in the dashboard (normally `https://fixflow-ai.onrender.com`, with a suffix if that name is taken): `/api/health` should return 200 JSON and `/` should load the page.
-7. In Linq, create or update the webhook subscription with `target_url` `https://<your-service-host>/webhook?version=2026-02-03` and event `message.received`. Put the returned signing secret into `LINQ_WEBHOOK_SECRET` via Render Dashboard -> your service -> **Environment** -> edit/save, then let Render deploy the change.
-8. From a phone, text `START` to the Linq sandbox number, then run `JOB: ...`, `QUOTE`, `DONE`, `PAID`; check `/api/turns` and the public page.
+7. In Linq, create or update the iMessage/SMS/RCS webhook subscription with `target_url` `https://<your-service-host>/webhook?version=2026-02-03` and event `message.received`. Put the returned signing secret into `LINQ_WEBHOOK_SECRET` via Render Dashboard -> your service -> **Environment** -> edit/save, then let Render deploy the change.
+8. For WhatsApp, open `https://zero.linqapp.com/sandbox/whatsapp`, turn the sandbox on, create the link/QR, scan it with WhatsApp, and send the prefilled `START <code>` message unchanged. Copy the `sk_sbx_...` API key into `LINQ_WHATSAPP_API_KEY` in Render **Environment**. Create the WhatsApp webhook endpoint (see the WhatsApp dashboard instructions or `POST https://whatsapp.messages.api.linqapp.com/v1/webhook_endpoints` with `{"url":"https://<your-service-host>/webhook/whatsapp"}`), copy the returned `whsec_...` secret into `LINQ_WHATSAPP_WEBHOOK_SECRET`, and let Render redeploy.
+9. From a phone, text `START` to the Linq iMessage/SMS/RCS sandbox number (or the WhatsApp sandbox after linking), then run `JOB: ...`, `QUOTE`, `DONE`, `PAID`; check `/api/turns` and the public page. Amounts follow the sender's country prefix unless `CURRENCY <CODE>` overrides them.
 
 `sync: false` values are prompted for only on initial Blueprint creation; later Blueprint syncs ignore them, so rotate secrets in the service's **Environment** tab. They are not added to preview environments. To skip the Blueprint, create a service with **New > Web Service**, set Build Command `npm install --no-audit --no-fund`, Start Command `npm start`, health check path `/api/health`, and the same environment variables (still without setting `PORT`).
 
@@ -199,14 +281,16 @@ Free-tier caveats before using this for live SMS:
 - No raw phone numbers in logs: turn logs redact phone/email at insert and on read; webhook handlers log only error messages passed through redaction.
 - No raw request bodies or headers are logged.
 - `GET /api/turns` redacts phone numbers (international `+...` and US-style local formats) and emails.
-- Webhook requests are rejected unless the Standard Webhooks signature verifies and the timestamp is within 300 seconds.
+- Webhook requests are rejected unless the Standard Webhooks signature verifies and the timestamp is within 300 seconds. The same applies to `/webhook/whatsapp` with its own secret.
 - The public web tester cannot address SMS tenants because its sender is prefixed with `web:`.
 
-## Known v1 limitations
+## Known limitations (v2)
 
-- **In-memory state only.** Jobs, ticket counters, turns, and webhook dedupe state reset when the process restarts. No DynamoDB/Redis/SQLite. This is intentional for v1.
+- **In-memory state only.** Jobs, ticket counters, currency overrides, turns, and webhook dedupe state reset when the process restarts. No DynamoDB/Redis/SQLite.
 - **No LLM.** The brain is fixed deterministic rules. No Anthropic/OpenAI dependency, no API keys needed for the brain.
 - **Text only.** Incoming images and audio attachments are ignored. Outbound replies are plain text parts (no effects, reactions, or rich decorations).
+- **Currency detection is prefix-based.** Only the listed country calling codes are mapped; other prefixes fall back to USD, and a sender can always override with `CURRENCY <CODE>`. Amounts store major units with two decimals in the selected currency - no FX conversion is performed.
+- **WhatsApp sandbox limits.** The WhatsApp channel uses Linq's sandbox API (separate key, 100 accepted sends lifetime, free-form replies only within the 24-hour customer window, one send/sec, one webhook per org, one linked phone). It has only been tested offline with mocks; live linking and webhook delivery have not been verified here.
 - **Public `/api/brain` is unauthenticated** by design for the tester, so its sender namespace is separated from SMS and state is capped to the last 5 turns. There is no rate limiting yet; add it before real production traffic.
 - **Free-host limits.** Render's Free web service spins down when idle and only provides one instance; see the Render section above for cold-start and in-memory reset behavior.
 
@@ -221,32 +305,37 @@ fixflow-ai/
 ├── .gitignore
 ├── README.md
 ├── public/
-│   ├── index.html      # companion page with SMS CTA tokens
+│   ├── index.html      # companion page with SMS CTA tokens, currency examples, tester selector
 │   ├── styles.css
-│   ├── app.js          # web tester (same brain, no innerHTML)
+│   ├── app.js          # web tester (same brain, no innerHTML, currency selector)
 │   └── favicon.svg
 ├── src/
 │   ├── index.js        # entry point: config, server listen
-│   ├── app.js          # routes, CSP, webhook orchestration, page render
+│   ├── app.js          # routes, CSP, SMS + WhatsApp webhook orchestration, page render
 │   ├── brain.js        # deterministic command state machine
+│   ├── currency.js     # country-prefix currency detection and formatting
 │   ├── webhook.js      # Standard Webhooks HMAC verification + replay guard
-│   ├── linq.js         # Linq client + inbound payload extraction
+│   ├── linq.js         # Linq iMessage/SMS/RCS client + inbound payload extraction
+│   ├── whatsapp.js     # WhatsApp sandbox v1 client + inbound payload extraction
 │   ├── config.js       # env parsing (no secrets logged)
 │   ├── redact.js       # phone/email redaction
 │   └── turns.js        # last-5 turn log (redacted at insert)
 └── test/
-    ├── helpers.js      # ephemeral server, signed webhook, fake Linq
+    ├── helpers.js      # ephemeral server, signed webhooks, fake Linq/WhatsApp
     ├── brain.test.js
+    ├── currency.test.js
     ├── linq.test.js
     ├── webhook.test.js
+    ├── whatsapp.test.js
     └── http.test.js
 ```
 
 ## What still needs your Linq sandbox (not done here)
 
-1. A Render Free web service from `render.yaml` (or another host that gives `POST /webhook` a public HTTPS URL). See "Deploy to Render" above.
+1. A Render Free web service from `render.yaml` (or another host that gives `POST /webhook` and `POST /webhook/whatsapp` public HTTPS URLs). See "Deploy to Render" above.
 2. A Linq sandbox phone number -> set `LINQ_SMS_NUMBER` so the public CTA switches from placeholder to a live `sms:+1...?&body=START` link.
-3. A Linq Partner API token -> set `LINQ_API_TOKEN` so FixFlow can send replies to `chat_id`s. Without it, signed webhook events return 503 `linq_not_configured` and no job is mutated.
+3. A Linq Partner API token -> set `LINQ_API_TOKEN` so FixFlow can send iMessage/SMS/RCS replies to `chat_id`s. Without it, signed webhook events return 503 `linq_not_configured` and no job is mutated.
 4. Create the webhook subscription from your Linq account/dashboard with `target_url` pointing at the public URL `https://<your-service-host>/webhook?version=2026-02-03`, subscribe to `message.received`, optionally bind `phone_numbers`, then put the returned `signing_secret` into `LINQ_WEBHOOK_SECRET`.
 5. Optionally set `LINQ_AGENT_BOT_NUMBERS` to the same E.164 number to ignore events for other lines.
-6. A real send/receive smoke test from a phone on the sandbox. None of steps 1-6 has been performed; no accounts were created, nothing was deployed, and no money was spent.
+6. For WhatsApp: open the Linq WhatsApp sandbox dashboard, create and scan the link, send the prefilled `START <code>` message, copy the sandbox API key into `LINQ_WHATSAPP_API_KEY`, create the webhook endpoint targeting `https://<your-service-host>/webhook/whatsapp`, and put its `whsec_...` secret into `LINQ_WHATSAPP_WEBHOOK_SECRET` (for example via Render **Environment**).
+7. A real send/receive smoke test from a phone on the sandbox (iMessage/SMS/RCS and WhatsApp). None of steps 1-7 has been performed; the v2 WhatsApp channel is built and verified offline only, nothing was deployed or committed, and no money was spent.

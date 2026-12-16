@@ -6,10 +6,14 @@ import { createTurnLog } from '../src/turns.js';
 
 // Offline-only fake signing secret. Never used for a real Linq subscription.
 export const TEST_WEBHOOK_SECRET = `whsec_${Buffer.from('fixflow-offline-test-signing-key-2026').toString('base64')}`;
+export const TEST_WHATSAPP_WEBHOOK_SECRET = `whsec_${Buffer.from('fixflow-offline-whatsapp-test-key-2026').toString('base64')}`;
 
 export const BOT_NUMBER = '+14155550100';
 export const SENDER_A = '+14155550101';
 export const SENDER_B = '+14155550102';
+export const WHATSAPP_CUSTOMER_A = '2348012345678';
+export const WHATSAPP_CUSTOMER_US = '14155550101';
+export const WHATSAPP_BOT_PHONE = '+14155550100';
 
 export function signStandardWebhook({
   secret = TEST_WEBHOOK_SECRET,
@@ -55,10 +59,35 @@ export function createFakeLinq({ failNext = 0 } = {}) {
   };
 }
 
+export function createFakeWhatsapp({ failNext = 0 } = {}) {
+  const sent = [];
+  let failuresRemaining = failNext;
+  return {
+    configured: true,
+    sent,
+    setFailures(count) {
+      failuresRemaining = count;
+    },
+    async sendText(args) {
+      if (failuresRemaining > 0) {
+        failuresRemaining -= 1;
+        throw new Error('simulated WhatsApp outage');
+      }
+      sent.push({ ...args });
+      return {
+        id: `fake_wa_msg_${sent.length}`,
+        chat_id: args.chatId,
+        status: 'accepted',
+      };
+    },
+  };
+}
+
 export async function startTestServer(overrides = {}) {
   const brain = overrides.brain ?? createBrain();
   const turns = overrides.turns ?? createTurnLog();
   const linq = overrides.linq === undefined ? createFakeLinq() : overrides.linq;
+  const whatsapp = overrides.whatsapp === undefined ? createFakeWhatsapp() : overrides.whatsapp;
   const handler = createRequestHandler({
     brain,
     turns,
@@ -66,6 +95,8 @@ export async function startTestServer(overrides = {}) {
     webhookSecret: TEST_WEBHOOK_SECRET,
     botNumbers: [],
     smsNumber: null,
+    whatsapp,
+    whatsappWebhookSecret: TEST_WHATSAPP_WEBHOOK_SECRET,
     logger: { error() {}, log() {} },
     ...overrides,
   });
@@ -82,6 +113,7 @@ export async function startTestServer(overrides = {}) {
     brain,
     turns,
     linq,
+    whatsapp,
     url: (pathname) => `${baseUrl}${pathname}`,
     close: () => new Promise((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));
@@ -192,4 +224,81 @@ export function buildLegacyWebhookEvent({
       },
     },
   };
+}
+
+export function buildWhatsappWebhookEvent({
+  eventId = 'wa_evt_001',
+  type = 'message.received',
+  timestamp = '2026-12-16T10:00:00.000Z',
+  customer = WHATSAPP_CUSTOMER_A,
+  customerKind = 'phone_number',
+  chatId = 'wa_chat_001',
+  messageId = 'wa_msg_001',
+  text = 'START',
+  direction = 'inbound',
+  partType = 'text',
+  from = WHATSAPP_BOT_PHONE,
+  seqFrom = 1,
+  seqTo = 2,
+  parts,
+} = {}) {
+  const resolvedParts = parts ?? (partType === 'text'
+    ? [{ type: 'text', body: text }]
+    : [{ type: partType, url: 'https://example.invalid/media.jpg', mime_type: 'image/jpeg' }]);
+  return {
+    id: eventId,
+    type,
+    timestamp,
+    data: {
+      chat_id: chatId,
+      customer,
+      customer_kind: customerKind,
+      seq_from: seqFrom,
+      seq_to: seqTo,
+      message: {
+        id: messageId,
+        chat_id: chatId,
+        direction,
+        parts: resolvedParts,
+        status: direction === 'outbound' ? 'sent' : 'received',
+        created_at: timestamp,
+        from,
+      },
+    },
+  };
+}
+
+export async function postWhatsappWebhook(baseUrl, event, options = {}) {
+  const {
+    id = event && typeof event === 'object' && typeof event.id === 'string'
+      ? event.id
+      : 'wa_evt_helper_default',
+    timestamp,
+    secret = TEST_WHATSAPP_WEBHOOK_SECRET,
+    signature,
+    headers: extraHeaders = {},
+    body: bodyOverride,
+  } = options;
+
+  const body = bodyOverride !== undefined
+    ? bodyOverride
+    : (typeof event === 'string' ? event : JSON.stringify(event));
+  const signed = signStandardWebhook({ secret, body, id, timestamp });
+  const headers = { 'Content-Type': 'application/json', ...signed.headers, ...extraHeaders };
+  if (signature === null) delete headers['webhook-signature'];
+  else if (typeof signature === 'string') headers['webhook-signature'] = signature;
+
+  const response = await fetch(`${baseUrl}/webhook/whatsapp`, {
+    method: 'POST',
+    headers,
+    body: signed.rawBody,
+  });
+  const text = await response.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = null;
+  }
+  return { response, status: response.status, json, text };
 }

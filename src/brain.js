@@ -1,3 +1,11 @@
+import {
+  CURRENCY_CODES,
+  detectCurrency,
+  formatCurrencyLabel,
+  formatMoneyForCurrency,
+  normalizeCurrencyCode,
+} from './currency.js';
+
 const ALLOWED_URGENCIES = ['low', 'normal', 'high', 'urgent'];
 const MAX_CUSTOMER_LENGTH = 80;
 const MAX_ISSUE_LENGTH = 240;
@@ -7,21 +15,24 @@ const MONEY_PATTERN = /^\$?((?:\d{1,3}(?:,\d{3})+|\d+))(?:\.(\d{1,2}))?$/;
 
 export const JOB_EXAMPLE = 'JOB: Jane Doe, brake pads grinding, high';
 
-const START_REPLY = [
-  'FixFlow AI here - run service jobs by text. No app, no login.',
-  '',
-  'Try this example:',
-  JOB_EXAMPLE,
-  '',
-  'Then:',
-  'QUOTE FF-001 250',
-  'STATUS FF-001',
-  'DONE FF-001',
-  'PAID FF-001',
-  'LIST',
-  '',
-  'Urgency: low, normal, high, or urgent. Send START anytime for this list.',
-].join('\n');
+function buildStartReply(currencyCode) {
+  return [
+    'FixFlow AI here - run service jobs by text. No app, no login.',
+    `Currency: ${formatCurrencyLabel(currencyCode)} - amounts format like ${formatMoney(25000, currencyCode)}. Send CURRENCY NGN or CURRENCY USD to switch.`,
+    '',
+    'Try this example:',
+    JOB_EXAMPLE,
+    '',
+    'Then:',
+    'QUOTE FF-001 250',
+    'STATUS FF-001',
+    'DONE FF-001',
+    'PAID FF-001',
+    'LIST',
+    '',
+    'Urgency: low, normal, high, or urgent. Send START anytime for this list.',
+  ].join('\n');
+}
 
 const UNKNOWN_INPUT_REPLY = [
   "I didn't recognize that command.",
@@ -42,10 +53,8 @@ export function normalizeTicketId(raw) {
   return `FF-${String(number).padStart(3, '0')}`;
 }
 
-export function formatMoney(cents) {
-  const dollars = Math.floor(cents / 100);
-  const remainder = cents % 100;
-  return `$${dollars.toLocaleString('en-US')}.${String(remainder).padStart(2, '0')}`;
+export function formatMoney(cents, currencyCode = 'USD') {
+  return formatMoneyForCurrency(cents, currencyCode);
 }
 
 export function parseAmountToCents(raw) {
@@ -72,20 +81,34 @@ function statusTrail(job) {
   return trail.join(' -> ');
 }
 
-function buildStatusReply(job) {
+function historyNote(entry, currencyCode) {
+  if (entry.type === 'quote_set' && typeof entry.amountCents === 'number') {
+    return `Quote set at ${formatMoney(entry.amountCents, currencyCode)}`;
+  }
+  if (
+    entry.type === 'quote_updated'
+    && typeof entry.amountCents === 'number'
+    && typeof entry.previousAmountCents === 'number'
+  ) {
+    return `Quote updated from ${formatMoney(entry.previousAmountCents, currencyCode)} to ${formatMoney(entry.amountCents, currencyCode)}`;
+  }
+  return entry.note || '';
+}
+
+function buildStatusReply(job, currencyCode) {
   return [
     `${job.id} | Status: ${job.status}`,
     `Customer: ${job.customer}`,
     `Issue: ${job.issue}`,
     `Urgency: ${job.urgency}`,
-    `Quote: ${job.quote ? formatMoney(job.quote.amountCents) : 'not set'}`,
+    `Quote: ${job.quote ? formatMoney(job.quote.amountCents, currencyCode) : 'not set'}`,
     'History:',
-    ...job.history.map((entry) => `- ${formatTimestamp(entry.at)} - ${entry.note} [${entry.status}]`),
+    ...job.history.map((entry) => `- ${formatTimestamp(entry.at)} - ${historyNote(entry, currencyCode)} [${entry.status}]`),
   ].join('\n');
 }
 
-function buildQuoteReply(job, { unchanged = false, updated = false, previousFormatted = '' } = {}) {
-  const amount = formatMoney(job.quote.amountCents);
+function buildQuoteReply(job, currencyCode, { unchanged = false, updated = false, previousFormatted = '' } = {}) {
+  const amount = formatMoney(job.quote.amountCents, currencyCode);
   let lead;
   if (unchanged) lead = `Quote for ${job.id} is already ${amount}.`;
   else if (updated) lead = `Quote updated for ${job.id}: ${amount} (was ${previousFormatted}).`;
@@ -101,24 +124,24 @@ function buildQuoteReply(job, { unchanged = false, updated = false, previousForm
   ].join('\n');
 }
 
-function buildCompletionBody(job) {
+function buildCompletionBody(job, currencyCode) {
   return [
     'Status: DONE - awaiting payment',
     `Customer: ${job.customer}`,
     `Issue: ${job.issue}`,
     `Urgency: ${job.urgency}`,
-    `Quote: ${formatMoney(job.quote.amountCents)}`,
+    `Quote: ${formatMoney(job.quote.amountCents, currencyCode)}`,
     `Completed: ${formatTimestamp(job.doneAt)}`,
     `Next: collect payment, then send PAID ${job.id}. Payment is not recorded yet.`,
   ].join('\n');
 }
 
-function buildCompletionReport(job) {
-  return `Completion report - ${job.id}\n${buildCompletionBody(job)}`;
+function buildCompletionReport(job, currencyCode) {
+  return `Completion report - ${job.id}\n${buildCompletionBody(job, currencyCode)}`;
 }
 
-function buildReceiptBody(job) {
-  const amount = formatMoney(job.quote.amountCents);
+function buildReceiptBody(job, currencyCode) {
+  const amount = formatMoney(job.quote.amountCents, currencyCode);
   return [
     `Payment recorded: ${amount} (marked PAID by the shop)`,
     `Customer: ${job.customer}`,
@@ -130,8 +153,8 @@ function buildReceiptBody(job) {
   ].join('\n');
 }
 
-function buildReceipt(job) {
-  return `Receipt - ${job.id}\n${buildReceiptBody(job)}`;
+function buildReceipt(job, currencyCode) {
+  return `Receipt - ${job.id}\n${buildReceiptBody(job, currencyCode)}`;
 }
 
 export class FixFlowBrain {
@@ -149,10 +172,28 @@ export class FixFlowBrain {
   _workspace(senderKey) {
     let workspace = this.workspaces.get(senderKey);
     if (!workspace) {
-      workspace = { nextTicket: 1, jobs: new Map() };
+      workspace = { nextTicket: 1, jobs: new Map(), currency: null };
       this.workspaces.set(senderKey, workspace);
     }
     return workspace;
+  }
+
+  _currencyFor(senderKey) {
+    return this.workspaces.get(senderKey)?.currency || detectCurrency(senderKey);
+  }
+
+  setCurrency(sender, currencyCode) {
+    const senderKey = normalizeSender(sender);
+    const code = normalizeCurrencyCode(currencyCode);
+    if (!senderKey || !code) return null;
+    this._workspace(senderKey).currency = code;
+    return code;
+  }
+
+  currencyFor(sender) {
+    const senderKey = normalizeSender(sender);
+    if (!senderKey) return detectCurrency('');
+    return this._currencyFor(senderKey);
   }
 
   _result(intent, reply, ticketId) {
@@ -189,8 +230,9 @@ export class FixFlowBrain {
     if (!text) return this._result('unknown', UNKNOWN_INPUT_REPLY);
 
     const upper = text.toUpperCase();
-    if (upper === 'START') return this._result('start', START_REPLY);
+    if (upper === 'START') return this._result('start', buildStartReply(this._currencyFor(senderKey)));
     if (upper === 'LIST') return this._handleList(senderKey);
+    if (/^CURRENCY\b/i.test(text)) return this._handleCurrency(senderKey, text);
     if (/^JOB\b/i.test(text)) return this._handleJob(senderKey, text);
     if (/^QUOTE\b/i.test(text)) return this._handleQuote(senderKey, text);
     if (/^STATUS\b/i.test(text)) return this._handleStatus(senderKey, text);
@@ -200,6 +242,22 @@ export class FixFlowBrain {
       return this._result('list_format_error', 'Send LIST by itself to see open jobs.\nExample: LIST');
     }
     return this._result('unknown', UNKNOWN_INPUT_REPLY);
+  }
+
+  _handleCurrency(senderKey, text) {
+    const match = /^CURRENCY(?:\s+(\S+))?$/i.exec(text);
+    const code = normalizeCurrencyCode(match?.[1]);
+    if (!match || !code) {
+      return this._result(
+        'currency_format_error',
+        `Unsupported currency. Use one of: ${CURRENCY_CODES.join(', ')}.\nExample: CURRENCY NGN`,
+      );
+    }
+    this._workspace(senderKey).currency = code;
+    return this._result(
+      'currency_set',
+      `Currency set to ${formatCurrencyLabel(code)}.\nQuotes and receipts will use ${formatMoney(25000, code)}.`,
+    );
   }
 
   _handleJob(senderKey, text) {
@@ -288,12 +346,13 @@ export class FixFlowBrain {
     const found = this._lookup(senderKey, 'QUOTE', match[1]);
     if (found.error) return found.error;
     const { job } = found;
+    const currency = this._currencyFor(senderKey);
 
     const cents = parseAmountToCents(match[2]);
     if (cents === null) {
       return this._result(
         'quote_amount_error',
-        `I couldn't read that amount. Use a positive dollar amount like 250 or 250.50.\nExample: QUOTE ${job.id} 250`,
+        `I couldn't read that amount. Use a positive ${currency} amount like 250 or 250.50.\nExample: QUOTE ${job.id} 250`,
       );
     }
 
@@ -307,13 +366,13 @@ export class FixFlowBrain {
     if (job.status === 'DONE') {
       return this._result(
         'quote_locked',
-        `Ticket ${job.id} is already DONE, so its quote is locked at ${formatMoney(job.quote.amountCents)}.\nSend PAID ${job.id} once payment is received.`,
+        `Ticket ${job.id} is already DONE, so its quote is locked at ${formatMoney(job.quote.amountCents, currency)}.\nSend PAID ${job.id} once payment is received.`,
         job.id,
       );
     }
 
     if (job.quote && job.quote.amountCents === cents) {
-      return this._result('quote_unchanged', buildQuoteReply(job, { unchanged: true }), job.id);
+      return this._result('quote_unchanged', buildQuoteReply(job, currency, { unchanged: true }), job.id);
     }
 
     const at = this._nowIso();
@@ -327,23 +386,25 @@ export class FixFlowBrain {
         at,
         type: 'quote_set',
         status: 'QUOTED',
-        note: `Quote set at ${formatMoney(cents)}`,
+        amountCents: cents,
       });
-      return this._result('quote_recorded', buildQuoteReply(job), job.id);
+      return this._result('quote_recorded', buildQuoteReply(job, currency), job.id);
     }
 
-    const previousFormatted = formatMoney(job.quote.amountCents);
+    const previousCents = job.quote.amountCents;
+    const previousFormatted = formatMoney(previousCents, currency);
     job.quote = nextQuote;
     job.updatedAt = at;
     job.history.push({
       at,
       type: 'quote_updated',
       status: 'QUOTED',
-      note: `Quote updated from ${previousFormatted} to ${formatMoney(cents)}`,
+      amountCents: cents,
+      previousAmountCents: previousCents,
     });
     return this._result(
       'quote_updated',
-      buildQuoteReply(job, { updated: true, previousFormatted }),
+      buildQuoteReply(job, currency, { updated: true, previousFormatted }),
       job.id,
     );
   }
@@ -355,7 +416,7 @@ export class FixFlowBrain {
     }
     const found = this._lookup(senderKey, 'STATUS', match[1]);
     if (found.error) return found.error;
-    return this._result('status', buildStatusReply(found.job), found.job.id);
+    return this._result('status', buildStatusReply(found.job, this._currencyFor(senderKey)), found.job.id);
   }
 
   _handleDone(senderKey, text) {
@@ -366,6 +427,7 @@ export class FixFlowBrain {
     const found = this._lookup(senderKey, 'DONE', match[1]);
     if (found.error) return found.error;
     const { job } = found;
+    const currency = this._currencyFor(senderKey);
 
     if (job.status === 'NEW') {
       return this._result(
@@ -377,14 +439,14 @@ export class FixFlowBrain {
     if (job.status === 'DONE') {
       return this._result(
         'done_already',
-        `Ticket ${job.id} is already marked DONE - awaiting payment.\n\n${buildCompletionBody(job)}`,
+        `Ticket ${job.id} is already marked DONE - awaiting payment.\n\n${buildCompletionBody(job, currency)}`,
         job.id,
       );
     }
     if (job.status === 'PAID') {
       return this._result(
         'done_already_paid',
-        `Ticket ${job.id} is already PAID and closed.\n\n${buildReceiptBody(job)}`,
+        `Ticket ${job.id} is already PAID and closed.\n\n${buildReceiptBody(job, currency)}`,
         job.id,
       );
     }
@@ -394,7 +456,7 @@ export class FixFlowBrain {
     job.doneAt = at;
     job.updatedAt = at;
     job.history.push({ at, type: 'done', status: 'DONE', note: 'Job marked DONE' });
-    return this._result('job_done', buildCompletionReport(job), job.id);
+    return this._result('job_done', buildCompletionReport(job, currency), job.id);
   }
 
   _handlePaid(senderKey, text) {
@@ -405,6 +467,7 @@ export class FixFlowBrain {
     const found = this._lookup(senderKey, 'PAID', match[1]);
     if (found.error) return found.error;
     const { job } = found;
+    const currency = this._currencyFor(senderKey);
 
     if (job.status === 'NEW' || job.status === 'QUOTED') {
       return this._result(
@@ -416,7 +479,7 @@ export class FixFlowBrain {
     if (job.status === 'PAID') {
       return this._result(
         'payment_already_recorded',
-        `Ticket ${job.id} is already marked PAID. No new payment was recorded.\n\n${buildReceiptBody(job)}`,
+        `Ticket ${job.id} is already marked PAID. No new payment was recorded.\n\n${buildReceiptBody(job, currency)}`,
         job.id,
       );
     }
@@ -426,7 +489,7 @@ export class FixFlowBrain {
     job.paidAt = at;
     job.updatedAt = at;
     job.history.push({ at, type: 'paid', status: 'PAID', note: 'Payment recorded' });
-    return this._result('payment_recorded', buildReceipt(job), job.id);
+    return this._result('payment_recorded', buildReceipt(job, currency), job.id);
   }
 
   _handleList(senderKey) {
@@ -443,7 +506,9 @@ export class FixFlowBrain {
     }
 
     const lines = openJobs.map((job) => {
-      const quote = job.quote ? formatMoney(job.quote.amountCents) : 'quote: not set';
+      const quote = job.quote
+        ? formatMoney(job.quote.amountCents, this._currencyFor(senderKey))
+        : 'quote: not set';
       return `${job.id} | ${job.status} | ${job.customer} | ${quote} | ${job.issue} [${job.urgency}]`;
     });
 

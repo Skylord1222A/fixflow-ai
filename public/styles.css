@@ -291,6 +291,7 @@ code {
 .chip:focus-visible,
 .send-button:focus-visible,
 .ghost-button:focus-visible,
+.currency-select:focus-visible,
 #tester-input:focus-visible,
 .topnav a:focus-visible,
 .inline-link:focus-visible {
@@ -753,6 +754,37 @@ code {
   margin: 0;
   font-size: 0.86rem;
   color: var(--muted);
+}
+
+.tester-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.currency-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.currency-select {
+  border: 1px solid var(--line);
+  background: #fffdf8;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  padding: 7px 10px;
+  border-radius: 10px;
+  cursor: pointer;
 }
 
 .ghost-button {

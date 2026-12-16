@@ -23,3 +23,8 @@ services:
       # list) to ignore events for other lines; leave blank to accept any line.
       - key: LINQ_AGENT_BOT_NUMBERS
         sync: false
+      # WhatsApp sandbox channel (optional). Leave blank until linked in Linq.
+      - key: LINQ_WHATSAPP_API_KEY
+        sync: false
+      - key: LINQ_WHATSAPP_WEBHOOK_SECRET
+        sync: false

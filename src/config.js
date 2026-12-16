@@ -1,4 +1,5 @@
 export const DEFAULT_LINQ_BASE_URL = 'https://api.linqapp.com/api/partner/v3';
+export const DEFAULT_WHATSAPP_BASE_URL = 'https://whatsapp.messages.api.linqapp.com/v1';
 export const E164_PATTERN = /^\+[1-9]\d{7,14}$/;
 
 function clean(value) {
@@ -24,5 +25,8 @@ export function readConfig(env = process.env) {
     linqWebhookSecret: clean(env.LINQ_WEBHOOK_SECRET),
     linqApiToken: clean(env.LINQ_API_TOKEN),
     linqApiBaseUrl: (clean(env.LINQ_API_BASE_URL) || DEFAULT_LINQ_BASE_URL).replace(/\/+$/, ''),
+    whatsappApiKey: clean(env.LINQ_WHATSAPP_API_KEY),
+    whatsappWebhookSecret: clean(env.LINQ_WHATSAPP_WEBHOOK_SECRET),
+    whatsappApiBaseUrl: (clean(env.LINQ_WHATSAPP_API_BASE_URL) || DEFAULT_WHATSAPP_BASE_URL).replace(/\/+$/, ''),
   };
 }

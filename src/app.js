@@ -3,10 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createBrain } from './brain.js';
 import { isE164 } from './config.js';
+import { CURRENCY_CODES, normalizeCurrencyCode } from './currency.js';
 import { extractMessageReceived } from './linq.js';
 import { redactDeep, redactSensitive } from './redact.js';
 import { createTurnLog } from './turns.js';
 import { verifyStandardWebhook } from './webhook.js';
+import { extractWhatsappMessageReceived, whatsappSenderKey } from './whatsapp.js';
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
@@ -191,6 +193,8 @@ export function createRequestHandler({
   webhookSecret = '',
   botNumbers = [],
   smsNumber = null,
+  whatsapp = null,
+  whatsappWebhookSecret = '',
   now = () => new Date(),
   publicDir = DEFAULT_PUBLIC_DIR,
   logger = console,
@@ -201,7 +205,11 @@ export function createRequestHandler({
   const linqConfigured = Boolean(
     linq && typeof linq.sendText === 'function' && linq.configured !== false,
   );
+  const whatsappConfigured = Boolean(
+    whatsapp && typeof whatsapp.sendText === 'function' && whatsapp.configured !== false,
+  );
   const events = new Map();
+  const whatsappEvents = new Map();
 
   const toDate = () => {
     const value = now();
@@ -215,6 +223,15 @@ export function createRequestHandler({
     while (events.size > MAX_EVENT_CACHE) {
       const oldest = events.keys().next().value;
       events.delete(oldest);
+    }
+  }
+
+  function rememberWhatsappEvent(eventId, record) {
+    if (whatsappEvents.has(eventId)) whatsappEvents.delete(eventId);
+    whatsappEvents.set(eventId, record);
+    while (whatsappEvents.size > MAX_EVENT_CACHE) {
+      const oldest = whatsappEvents.keys().next().value;
+      whatsappEvents.delete(oldest);
     }
   }
 
@@ -316,6 +333,107 @@ export function createRequestHandler({
     return sendJson(res, 200, { received: true, duplicate: false, intent: result.intent });
   }
 
+  async function handleWhatsappWebhook(req, res) {
+    if (!whatsappWebhookSecret) {
+      return sendJson(res, 503, { error: 'whatsapp_webhook_not_configured' });
+    }
+
+    const rawBody = await readBody(req, MAX_WEBHOOK_BODY_BYTES);
+    const verification = verifyStandardWebhook({
+      secret: whatsappWebhookSecret,
+      rawBody,
+      headers: req.headers,
+      nowSeconds: Math.floor(toDate().getTime() / 1000),
+    });
+    if (!verification.ok) return sendJson(res, 401, { error: 'invalid_signature' });
+
+    let event;
+    try {
+      event = JSON.parse(rawBody.toString('utf8'));
+    } catch {
+      return sendJson(res, 400, { error: 'invalid_payload' });
+    }
+    if (!event || typeof event !== 'object' || Array.isArray(event)) {
+      return sendJson(res, 400, { error: 'invalid_payload' });
+    }
+    if (event.type !== 'message.received') {
+      return sendJson(res, 200, { received: true, ignored: 'unsupported_event' });
+    }
+
+    const eventId = typeof event.id === 'string' && event.id.trim()
+      ? event.id.trim()
+      : verification.webhookId;
+    if (!eventId) return sendJson(res, 400, { error: 'invalid_payload' });
+
+    const prior = whatsappEvents.get(eventId);
+    if (prior) {
+      if (prior.status === 'pending_send') {
+        if (!whatsappConfigured) return sendJson(res, 503, { error: 'whatsapp_not_configured' });
+        try {
+          await whatsapp.sendText(prior.sendArgs);
+          rememberWhatsappEvent(eventId, { status: 'done', at: nowIso() });
+          return sendJson(res, 200, { received: true, duplicate: true, resent: true });
+        } catch (error) {
+          logger.error(`[fixflow] WhatsApp reply retry failed: ${redactSensitive(String(error?.message || error))}`);
+          return sendJson(res, 500, { error: 'reply_send_failed' });
+        }
+      }
+      return sendJson(res, 200, {
+        received: true,
+        duplicate: true,
+        ...(prior.status === 'processing' ? { processing: true } : {}),
+      });
+    }
+
+    const inbound = extractWhatsappMessageReceived(event);
+    if (!inbound || !inbound.chatId) return sendJson(res, 400, { error: 'invalid_payload' });
+    if (inbound.isFromMe) return sendJson(res, 200, { received: true, ignored: 'own_message' });
+    if (!inbound.customer) return sendJson(res, 400, { error: 'invalid_payload' });
+    if (!inbound.text || !inbound.text.trim()) {
+      return sendJson(res, 200, { received: true, ignored: 'non_text_message' });
+    }
+    const senderKey = whatsappSenderKey(inbound.customer, inbound.customerKind);
+    if (!senderKey) return sendJson(res, 400, { error: 'invalid_payload' });
+    if (!whatsappConfigured) return sendJson(res, 503, { error: 'whatsapp_not_configured' });
+
+    rememberWhatsappEvent(eventId, { status: 'processing', at: nowIso() });
+
+    let result;
+    try {
+      result = brain.respond(senderKey, inbound.text);
+    } catch (error) {
+      whatsappEvents.delete(eventId);
+      throw error;
+    }
+
+    turns.add({
+      at: nowIso(),
+      channel: 'whatsapp',
+      sender: senderKey,
+      input: inbound.text,
+      reply: result.reply,
+      intent: result.intent,
+      ticketId: result.ticketId,
+    });
+
+    const sendArgs = {
+      chatId: inbound.chatId,
+      text: result.reply,
+      idempotencyKey: `fixflow-wa-${eventId}`,
+    };
+    rememberWhatsappEvent(eventId, { status: 'pending_send', at: nowIso(), sendArgs });
+
+    try {
+      await whatsapp.sendText(sendArgs);
+    } catch (error) {
+      logger.error(`[fixflow] WhatsApp reply failed: ${redactSensitive(String(error?.message || error))}`);
+      return sendJson(res, 500, { error: 'reply_send_failed' });
+    }
+
+    rememberWhatsappEvent(eventId, { status: 'done', at: nowIso() });
+    return sendJson(res, 200, { received: true, duplicate: false, intent: result.intent });
+  }
+
   async function handleBrain(req, res) {
     const rawBody = await readBody(req, MAX_API_BODY_BYTES);
     let body;
@@ -361,7 +479,21 @@ export function createRequestHandler({
       if (body.sender.trim()) sender = body.sender.trim();
     }
 
+    let requestedCurrency = null;
+    if (body.currency !== undefined && body.currency !== null) {
+      if (typeof body.currency !== 'string' || !normalizeCurrencyCode(body.currency)) {
+        return sendJson(res, 400, {
+          error: 'invalid_currency',
+          hint: `currency must be one of: ${CURRENCY_CODES.join(', ')}.`,
+        });
+      }
+      requestedCurrency = normalizeCurrencyCode(body.currency);
+    }
+
     const webSender = `${WEB_SENDER_PREFIX}${sender.toLowerCase()}`;
+    if (requestedCurrency && typeof brain.setCurrency === 'function') {
+      brain.setCurrency(webSender, requestedCurrency);
+    }
     const result = brain.respond(webSender, body.message);
     turns.add({
       at: nowIso(),
@@ -375,6 +507,7 @@ export function createRequestHandler({
 
     const payload = { ok: true, reply: result.reply, intent: result.intent };
     if (result.ticketId) payload.ticketId = result.ticketId;
+    if (typeof brain.currencyFor === 'function') payload.currency = brain.currencyFor(webSender);
     return sendJson(res, 200, payload);
   }
 
@@ -427,6 +560,13 @@ export function createRequestHandler({
           return sendJson(res, 405, { error: 'method_not_allowed' }, { Allow: 'POST' });
         }
         return await handleWebhook(req, res);
+      }
+
+      if (pathname === '/webhook/whatsapp') {
+        if (req.method !== 'POST') {
+          return sendJson(res, 405, { error: 'method_not_allowed' }, { Allow: 'POST' });
+        }
+        return await handleWhatsappWebhook(req, res);
       }
 
       return sendJson(res, 404, { error: 'not_found' });

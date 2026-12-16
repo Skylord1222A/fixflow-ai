@@ -73,9 +73,9 @@
               </div>
               <div class="bubble bubble-out">QUOTE FF-001 250</div>
               <div class="bubble bubble-in">
-                <p>Quote recorded for FF-001: $250.00.</p>
+                <p>Quote recorded for FF-001: ₦250.00.</p>
                 <p class="bubble-dim">Customer-ready quote:</p>
-                <p>"Hi Jane Doe - your quote for brake pads grinding is $250.00. Reply with any questions or to approve the work."</p>
+                <p>"Hi Jane Doe - your quote for brake pads grinding is ₦250.00. Reply with any questions or to approve the work."</p>
               </div>
               <div class="bubble bubble-out">DONE FF-001</div>
               <div class="bubble bubble-in">
@@ -84,7 +84,7 @@
                 <p>Payment is not recorded yet. Send PAID FF-001 when you have been paid.</p>
               </div>
             </div>
-            <div class="phone-foot">SMS / RCS / iMessage - replies in seconds</div>
+            <div class="phone-foot">SMS / RCS / iMessage / WhatsApp - amounts in your currency</div>
           </div>
         </div>
       </div>
@@ -126,7 +126,7 @@
           <article class="feature-card">
             <span class="feature-num">03</span>
             <h3>Quote and finish</h3>
-            <p><code>QUOTE FF-001 250</code> records the price and returns customer-ready wording. <code>DONE FF-001</code> writes the completion report.</p>
+            <p><code>QUOTE FF-001 250</code> records the price and returns customer-ready wording in the sender's currency (₦, $, £, GHS, KES, or ZAR). <code>DONE FF-001</code> writes the completion report.</p>
           </article>
           <article class="feature-card">
             <span class="feature-num">04</span>
@@ -160,7 +160,11 @@
             </div>
             <div class="command-row" role="row">
               <code role="cell">QUOTE FF-001 250</code>
-              <span role="cell">Records <code>$250.00</code>, moves the job to <code>QUOTED</code>, and returns customer-ready quote text</span>
+              <span role="cell">Records the price in the sender's currency (<code>₦250.00</code> for <code>+234</code>, <code>$250.00</code> for <code>+1</code>, <code>£250.00</code> for <code>+44</code>, <code>GHS 250.00</code>, <code>KES 250.00</code>, <code>ZAR 250.00</code>), moves the job to <code>QUOTED</code>, and returns customer-ready quote text</span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">CURRENCY NGN</code>
+              <span role="cell">Overrides the display currency for this sender only. Supported: <code>NGN</code>, <code>USD</code>, <code>GBP</code>, <code>GHS</code>, <code>KES</code>, <code>ZAR</code>. Without an override, the country prefix of the sender's phone picks the currency, and unknown prefixes default to <code>USD</code></span>
             </div>
             <div class="command-row" role="row">
               <code role="cell">STATUS FF-001</code>
@@ -199,7 +203,7 @@
         <div class="section-head">
           <p class="kicker">LIVE WEB TESTER</p>
           <h2>Text the brain from your browser.</h2>
-          <p class="section-lede">This posts to <code>POST /api/brain</code> and runs the exact same command parser as the SMS webhook. Your demo workspace lives under a <code>web:</code> namespace, so it never touches phone-number data. State is in memory and resets when the server restarts.</p>
+          <p class="section-lede">This posts to <code>POST /api/brain</code> and runs the exact same command parser as the SMS and WhatsApp webhooks. Your demo workspace lives under a <code>web:</code> namespace, so it never touches phone-number data. Default display currency is <code>NGN</code>; use the selector to switch per demo shop. State is in memory and resets when the server restarts.</p>
         </div>
 
         <div class="tester-grid">
@@ -209,7 +213,20 @@
                 <h3>Demo thread</h3>
                 <p class="tester-sub">Demo shop: <code id="demo-sender">web-demo</code></p>
               </div>
-              <button type="button" id="reset-demo" class="ghost-button">New demo shop</button>
+              <div class="tester-actions">
+                <label class="currency-field" for="tester-currency">
+                  <span>Currency</span>
+                  <select id="tester-currency" class="currency-select" aria-label="Tester display currency">
+                    <option value="NGN" selected>NGN (₦)</option>
+                    <option value="USD">USD ($)</option>
+                    <option value="GBP">GBP (£)</option>
+                    <option value="GHS">GHS</option>
+                    <option value="KES">KES</option>
+                    <option value="ZAR">ZAR</option>
+                  </select>
+                </label>
+                <button type="button" id="reset-demo" class="ghost-button">New demo shop</button>
+              </div>
             </div>
 
             <div id="chat-log" class="chat-log" aria-live="polite" aria-label="Conversation with FixFlow AI">
@@ -241,10 +258,11 @@
             <div class="side-card">
               <h3>What this talks to</h3>
               <ul class="side-list">
-                <li><code>POST /api/brain</code> - same deterministic brain as SMS</li>
+                <li><code>POST /api/brain</code> - same deterministic brain as SMS and WhatsApp</li>
                 <li><code>GET /api/turns</code> - last 5 turns, phone numbers and emails redacted</li>
                 <li><code>GET /api/health</code> - status and integration flags, no secrets</li>
-                <li><code>POST /webhook</code> - Linq events, Standard Webhooks verified</li>
+                <li><code>POST /webhook</code> - Linq iMessage/SMS/RCS events, Standard Webhooks verified</li>
+                <li><code>POST /webhook/whatsapp</code> - Linq WhatsApp sandbox events, Standard Webhooks verified</li>
               </ul>
             </div>
             <div class="side-card side-card--try">
@@ -271,7 +289,7 @@
         <span class="footer-brand">FixFlow AI</span>
         <p class="footer-note">Deterministic text-to-job workbench for service shops. Built for the Linq Merry Shipmas track.</p>
       </div>
-      <p class="footer-meta">&copy; __YEAR__ FixFlow AI - local v1 - in-memory state</p>
+      <p class="footer-meta">&copy; __YEAR__ FixFlow AI - local v2 - in-memory state</p>
     </div>
   </footer>
 </body>

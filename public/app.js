@@ -2,6 +2,8 @@
   'use strict';
 
   var STORAGE_KEY = 'fixflow-web-sender';
+  var STORAGE_KEY_CURRENCY = 'fixflow-web-currency';
+  var CURRENCY_CODES = ['NGN', 'USD', 'GBP', 'GHS', 'KES', 'ZAR'];
   var input = document.getElementById('tester-input');
   var form = document.getElementById('tester-form');
   var sendButton = document.getElementById('send-button');
@@ -11,12 +13,49 @@
   var statusLine = document.getElementById('tester-status');
   var senderLabel = document.getElementById('demo-sender');
   var resetButton = document.getElementById('reset-demo');
+  var currencySelect = document.getElementById('tester-currency');
   var chips = document.querySelectorAll('.chip');
 
   if (!input || !form || !sendButton || !chatLog) return;
 
   var sender = loadSender();
+  var currency = loadCurrency();
   renderSender();
+  if (currencySelect) currencySelect.value = currency;
+
+  function isCurrencyCode(value) {
+    return CURRENCY_CODES.indexOf(value) !== -1;
+  }
+
+  function loadCurrency() {
+    try {
+      var saved = window.localStorage.getItem(STORAGE_KEY_CURRENCY);
+      if (saved && isCurrencyCode(saved)) return saved;
+    } catch (error) {
+      /* storage unavailable - use the NGN default for this page load */
+    }
+    return 'NGN';
+  }
+
+  function saveCurrency(value) {
+    try {
+      window.localStorage.setItem(STORAGE_KEY_CURRENCY, value);
+    } catch (error) {
+      /* storage unavailable - the demo still works for this page load */
+    }
+  }
+
+  function currentCurrency() {
+    if (currencySelect && isCurrencyCode(currencySelect.value)) return currencySelect.value;
+    return isCurrencyCode(currency) ? currency : 'NGN';
+  }
+
+  function applyCurrency(value) {
+    if (!isCurrencyCode(value)) return;
+    currency = value;
+    if (currencySelect) currencySelect.value = value;
+    saveCurrency(value);
+  }
 
   function makeSenderId() {
     var random = '';
@@ -123,7 +162,7 @@
       var response = await fetch('/api/brain', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sender: sender, message: message }),
+        body: JSON.stringify({ sender: sender, message: message, currency: currentCurrency() }),
       });
       var elapsed = performance.now() - startedAt;
       var data = null;
@@ -141,8 +180,10 @@
         return;
       }
 
+      if (data && data.currency) applyCurrency(data.currency);
+
       appendMessage('bot', data.reply, 'FixFlow AI - ' + data.intent);
-      setStatus('Replied in ' + formatMs(elapsed) + ' - intent: ' + data.intent);
+      setStatus('Replied in ' + formatMs(elapsed) + ' - intent: ' + data.intent + ' - currency: ' + currentCurrency());
     } catch (error) {
       appendMessage('bot', 'Network error - the local server may be down. Start it with npm start and try again.');
       setStatus('Request failed.');
@@ -167,14 +208,22 @@
     });
   }
 
+  if (currencySelect) {
+    currencySelect.addEventListener('change', function () {
+      if (isCurrencyCode(currencySelect.value)) saveCurrency(currencySelect.value);
+      setStatus('Display currency set to ' + currentCurrency() + '. Send a command and amounts will render in it.');
+    });
+  }
+
   if (resetButton) {
     resetButton.addEventListener('click', function () {
       sender = makeSenderId();
       saveSender(sender);
       renderSender();
+      applyCurrency('NGN');
       clearChat();
       showError('');
-      setStatus('Started a fresh demo shop. Its first job will be FF-001.');
+      setStatus('Started a fresh demo shop. Its first job will be FF-001, currency NGN.');
       input.value = 'START';
       input.focus();
     });
