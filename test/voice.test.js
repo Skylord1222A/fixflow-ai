@@ -1301,14 +1301,17 @@ test('duplicate voice webhooks dedupe by event id, late webhook payloads are pro
   assert.equal(directBrain.exportWorkspace(SENDER_A).pendingVoice, null);
 });
 
-test('public page documents v5 voice confirm-before-save limits and footer', async (t) => {
+test('public page documents v6 location footer and v5 voice confirm-before-save limits', async (t) => {
   const server = await withServer(t, {
     groqApiKey: TEST_GROQ_KEY,
     whatsappApiKey: TEST_WHATSAPP_API_KEY,
     fetchImpl: createVoiceFetch().fetchImpl,
   });
   const html = await (await fetch(server.url('/'))).text();
-  assert.ok(html.includes('local v5'));
+  assert.ok(html.includes('local v6'));
+  assert.ok(html.includes('one-time pin, not live tracking'));
+  assert.ok(html.includes('LOCATION FF-001 12 Main St, Ikeja'));
+  assert.ok(html.includes('location shared'));
   assert.ok(html.includes('Voice note (WhatsApp audio or iMessage audio/* / .m4a)'));
   assert.ok(html.includes('YES / NO (while a voice preview is pending)'));
   assert.ok(html.includes('Nothing is saved until you reply'));
@@ -1318,6 +1321,7 @@ test('public page documents v5 voice confirm-before-save limits and footer', asy
   assert.ok(html.includes('[voice note]'));
   assert.ok(html.includes('never invents a transcript'));
   assert.ok(html.includes('transcription.configured'));
+  assert.ok(!html.includes('local v5'));
   assert.ok(!html.includes('local v4'));
   assert.ok(!/<script(?![^>]*\bsrc=)/i.test(html), 'no inline scripts');
   assert.ok(!/\sstyle="/i.test(html), 'no inline style attributes');

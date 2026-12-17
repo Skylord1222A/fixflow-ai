@@ -33,7 +33,7 @@
         <div class="hero-copy">
           <p class="kicker">TEXT-TO-JOB WORKBENCH</p>
           <h1>Run your service jobs from the thread you already have.</h1>
-          <p class="hero-lede">FixFlow AI turns plain text messages into real job tickets for mechanics, electricians, and plumbers. Text naturally - "Mrs Ada brought Camry, brake pads noisy, urgent" - or use short commands. Send a voice note and FixFlow transcribes it, shows a preview, and saves only after you reply YES. No app to install. No login. Your customer, the issue, the quote, and the receipt - all in one conversation.</p>
+          <p class="hero-lede">FixFlow AI turns plain text messages into real job tickets for mechanics, electricians, and plumbers. Text naturally - "Mrs Ada brought Camry, brake pads noisy, urgent" - or use short commands. Send a voice note and FixFlow transcribes it, shows a preview, and saves only after you reply YES. Share a one-time job location with a WhatsApp pin or <code>LOCATION FF-001 &lt;address/maps link&gt;</code> - this is a one-time pin, not live tracking. No app to install. No login. Your customer, the issue, the quote, and the receipt - all in one conversation.</p>
 
           <div class="hero-cta" data-testid="sms-cta">
             <a id="text-start" class="sms-button" href="__SMS_HREF__" __SMS_ATTRS__ data-sms-cta>
@@ -121,7 +121,7 @@
           <article class="feature-card">
             <span class="feature-num">02</span>
             <h3>Create the job</h3>
-            <p>Text plain English like <code>Mrs Ada brought Camry, brake pads noisy, urgent</code> or the command <code>JOB: customer, issue, urgency</code>. Either opens ticket <code>FF-001</code> with status <code>NEW</code>. Each sender gets their own ticket counter. Attach a photo with a natural-language caption and FixFlow stores photo metadata and count on the job - the image alone asks who the customer is and what the issue is, then attaches to the next job from that number. No diagnosis is made from photos. Voice notes are transcribed into a preview first: nothing is saved until you reply <code>YES</code>, and <code>NO</code> cancels.</p>
+            <p>Text plain English like <code>Mrs Ada brought Camry, brake pads noisy, urgent</code> or the command <code>JOB: customer, issue, urgency</code>. Either opens ticket <code>FF-001</code> with status <code>NEW</code>. Each sender gets their own ticket counter. Attach a photo with a natural-language caption and FixFlow stores photo metadata and count on the job - the image alone asks who the customer is and what the issue is, then attaches to the next job from that number. No diagnosis is made from photos. Voice notes are transcribed into a preview first: nothing is saved until you reply <code>YES</code>, and <code>NO</code> cancels. A WhatsApp location pin attaches to your latest open job (or waits for your next job when none is open); on iMessage/SMS or WhatsApp text, use <code>LOCATION FF-001 12 Main St, Ikeja</code> as the one-time fallback. This is a one-time pin, not live tracking.</p>
           </article>
           <article class="feature-card">
             <span class="feature-num">03</span>
@@ -168,7 +168,7 @@
             </div>
             <div class="command-row" role="row">
               <code role="cell">STATUS FF-001</code>
-              <span role="cell">Shows status, customer, issue, urgency, photo count (<code>Photos: n</code>), quote, and the full history</span>
+              <span role="cell">Shows status, customer, issue, urgency, photo count (<code>Photos: n</code>), job location when shared (private name, address, pin, and maps link), quote, and the full history</span>
             </div>
             <div class="command-row" role="row">
               <code role="cell">DONE FF-001</code>
@@ -181,6 +181,10 @@
             <div class="command-row" role="row">
               <code role="cell">LIST</code>
               <span role="cell">Lists your open jobs (everything not yet <code>PAID</code>) with status, customer, quote, urgency, and <code>Photos: n</code></span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">LOCATION FF-001 12 Main St, Ikeja</code>
+              <span role="cell">Text fallback for sharing a one-time job location on iMessage/SMS and WhatsApp text: include an address or an <code>http(s)</code> maps link. A WhatsApp location pin (<code>type: "location"</code> with latitude and longitude) attaches to your latest open job automatically, or is held for your next job when none is open. Latitude must be -90 to 90 and longitude -180 to 180; an invalid pin is rejected honestly with nothing saved, and a <code>PAID</code> ticket's location cannot be changed. This is a one-time pin, not live tracking; no coordinates, address, or maps link go into <code>/api/turns</code>, logs, or this page</span>
             </div>
             <div class="command-row" role="row">
               <code role="cell">Photo + caption: Mrs Ada brought Camry, brake pads noisy, urgent</code>
@@ -226,6 +230,7 @@
               <li><strong>Duplicate-safe webhooks.</strong> Redelivered Linq events are deduplicated by <code>event_id</code>, so a retry never creates a second job.</li>
               <li><strong>Photos are references only.</strong> Only safe attachment metadata and counts are stored in the workspace: WhatsApp <code>media_id</code>, <code>kind</code>, <code>caption</code>, <code>availability</code>, receive time; iMessage <code>id</code>, <code>filename</code>, <code>mime_type</code>. Media URLs from Linq are dropped and never downloaded, persisted, logged, or returned; unavailable photos are counted honestly, and FixFlow never diagnoses from a photo.</li>
               <li><strong>Voice notes confirm before saving.</strong> A voice note is transcribed and previewed first. Nothing changes until you reply <code>YES</code>; <code>NO</code> cancels, previews expire after 10 minutes, a new voice note replaces the old preview, and unparseable audio asks for customer and issue. Audio downloads use trusted origins only with no redirects, audio bytes and URLs are never stored or returned, and <code>/api/turns</code> records <code>[voice note]</code> without transcript or URL. Missing transcription keys, rate limits, errors, or empty results get an honest "please type it" reply - no invented transcript or job.</li>
+              <li><strong>Location is one-time and private.</strong> This is a one-time pin, not live tracking; there is no continuous location updates, history, geocoding, or distance calculation. A new pin or <code>LOCATION</code> text replaces the saved job location, and a <code>PAID</code> ticket is locked. Location details appear only in the private <code>STATUS</code> reply and are stored only on the job/pending workspace (Supabase when configured); they are never logged or shown on this public page, and <code>/api/turns</code> records input <code>location shared</code> plus a safe summary only. The optional WhatsApp <code>location_request</code> prompt is sent best-effort after a clean job reply and never stores anything until you actually share a pin.</li>
               <li><strong>Private by default.</strong> Phone numbers and emails are redacted from the public turns feed and never logged raw.</li>
             </ul>
           </aside>
@@ -238,7 +243,7 @@
         <div class="section-head">
           <p class="kicker">LIVE WEB TESTER</p>
           <h2>Text the brain from your browser.</h2>
-          <p class="section-lede">This posts to <code>POST /api/brain</code> and runs the exact same deterministic brain as the SMS and WhatsApp webhooks - plain English or commands. Your demo workspace lives under a <code>web:</code> namespace, so it never touches phone-number data. Default display currency is <code>NGN</code>; use the selector to switch per demo shop. The optional mock photo count tests image-style messages without uploading anything: choose 1 photo with a natural-job caption, or 1 photo with an empty message to see the clarify-then-attach flow. Voice-note intake runs on the phone channels (this browser tester has no audio upload): a voice note is transcribed into a preview and only applied after <code>YES</code>, while unparseable audio asks for customer and issue. When Supabase persistence is configured, demo state, photo metadata, pending voice previews, and recent turns survive a restart; otherwise they reset with the server.</p>
+          <p class="section-lede">This posts to <code>POST /api/brain</code> and runs the exact same deterministic brain as the SMS and WhatsApp webhooks - plain English or commands. Your demo workspace lives under a <code>web:</code> namespace, so it never touches phone-number data. Default display currency is <code>NGN</code>; use the selector to switch per demo shop. The optional mock photo count tests image-style messages without uploading anything: choose 1 photo with a natural-job caption, or 1 photo with an empty message to see the clarify-then-attach flow. Voice-note intake runs on the phone channels (this browser tester has no audio upload): a voice note is transcribed into a preview and only applied after <code>YES</code>, while unparseable audio asks for customer and issue. You can also exercise the text location fallback here with <code>LOCATION FF-001 12 Main St, Ikeja</code> and view it privately in <code>STATUS FF-001</code>; the turns feed records <code>location shared</code> only, never the address or maps link. When Supabase persistence is configured, demo state, photo metadata, pending voice previews, job locations, and recent turns survive a restart; otherwise they reset with the server.</p>
         </div>
 
         <div class="tester-grid">
@@ -290,6 +295,7 @@
               <button type="button" class="chip" data-fill="DONE FF-001">DONE FF-001</button>
               <button type="button" class="chip" data-fill="PAID FF-001">PAID FF-001</button>
               <button type="button" class="chip" data-fill="LIST">LIST</button>
+              <button type="button" class="chip" data-fill="LOCATION FF-001 12 Main St, Ikeja">LOCATION fallback</button>
             </div>
 
             <form id="tester-form" class="tester-form" autocomplete="off">
@@ -306,7 +312,7 @@
               <h3>What this talks to</h3>
               <ul class="side-list">
                 <li><code>POST /api/brain</code> - same deterministic brain as SMS and WhatsApp (plain English and commands), plus optional <code>photos</code> count mock (0-4)</li>
-                <li><code>GET /api/turns</code> - last 5 turns, phone numbers and emails redacted</li>
+                <li><code>GET /api/turns</code> - last 5 turns, phone numbers and emails redacted; media and location marker inputs only (<code>[photo]</code>, <code>[voice note]</code>, <code>location shared</code>)</li>
                 <li><code>GET /api/health</code> - integration flags, <code>transcription.configured</code> boolean, plus persistence backend, durability flag, and status, no secrets</li>
                 <li><code>POST /webhook</code> - Linq iMessage/SMS/RCS events, Standard Webhooks verified</li>
                 <li><code>POST /webhook/whatsapp</code> - Linq WhatsApp sandbox events, Standard Webhooks verified</li>
@@ -336,7 +342,7 @@
         <span class="footer-brand">FixFlow AI</span>
         <p class="footer-note">Deterministic text-to-job workbench for service shops. Built for the Linq Merry Shipmas track.</p>
       </div>
-      <p class="footer-meta">&copy; __YEAR__ FixFlow AI - local v5 - durable with Supabase, honest memory fallback, metadata-only photo counts, voice-note confirm-before-save</p>
+      <p class="footer-meta">&copy; __YEAR__ FixFlow AI - local v6 - durable with Supabase, honest memory fallback, metadata-only photo counts, voice-note confirm-before-save, one-time location pin (not live tracking)</p>
     </div>
   </footer>
 </body>

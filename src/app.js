@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createBrain } from './brain.js';
 import { isE164 } from './config.js';
 import { CURRENCY_CODES, normalizeCurrencyCode } from './currency.js';
+import { LOCATION_REQUEST_BODY, LOCATION_TURN_INPUT } from './location.js';
 import { extractMessageReceived } from './linq.js';
 import { redactDeep, redactSensitive } from './redact.js';
 import { createTurnLog } from './turns.js';
@@ -122,6 +123,7 @@ function applyTokens(template, tokens) {
 
 function turnInputFor(text, photos) {
   const value = typeof text === 'string' ? text : '';
+  if (/^LOCATION\b/i.test(value.trim())) return LOCATION_TURN_INPUT;
   const count = Array.isArray(photos) ? photos.length : 0;
   if (count > 0 && !value.trim()) return count === 1 ? '[photo]' : `[${count} photos]`;
   return value;
@@ -461,6 +463,16 @@ export function createRequestHandler({
     }
   }
 
+  async function sendWhatsappLocationRequest(args) {
+    if (!args || typeof whatsapp?.sendLocationRequest !== 'function') return;
+    try {
+      await whatsapp.sendLocationRequest(args);
+    } catch (error) {
+      const status = Number.isInteger(error?.status) ? `: status ${error.status}` : '';
+      logger.error(`[fixflow] WhatsApp location request failed${status}`);
+    }
+  }
+
   async function handleWebhook(req, res) {
     if (!webhookSecret) return sendJson(res, 503, { error: 'webhook_not_configured' });
 
@@ -615,6 +627,7 @@ export function createRequestHandler({
         if (!whatsappConfigured) return sendJson(res, 503, { error: 'whatsapp_not_configured' });
         try {
           await whatsapp.sendText(prior.sendArgs);
+          if (prior.locationRequestArgs) await sendWhatsappLocationRequest(prior.locationRequestArgs);
           rememberWhatsappEvent(eventId, { status: 'done', at: nowIso() });
           return sendJson(res, 200, { received: true, duplicate: true, resent: true });
         } catch (error) {
@@ -635,7 +648,8 @@ export function createRequestHandler({
     if (!inbound.customer) return sendJson(res, 400, { error: 'invalid_payload' });
     const hasPhotos = Array.isArray(inbound.photos) && inbound.photos.length > 0;
     const hasAudio = Array.isArray(inbound.audio) && inbound.audio.length > 0;
-    if ((!inbound.text || !inbound.text.trim()) && !hasPhotos && !hasAudio) {
+    const hasLocation = Boolean(inbound.location) || inbound.invalidLocation === true;
+    if ((!inbound.text || !inbound.text.trim()) && !hasPhotos && !hasAudio && !hasLocation) {
       return sendJson(res, 200, { received: true, ignored: 'non_text_message' });
     }
     const senderKey = whatsappSenderKey(inbound.customer, inbound.customerKind);
@@ -647,7 +661,9 @@ export function createRequestHandler({
     const beforeWorkspace = exportWorkspace(senderKey);
     let result;
     try {
-      if (hasAudio) {
+      if (hasLocation) {
+        result = brain.recordLocation(senderKey, inbound.location || null);
+      } else if (hasAudio) {
         result = await handleVoiceNote({
           channel: 'whatsapp',
           senderKey,
@@ -666,7 +682,9 @@ export function createRequestHandler({
       at: nowIso(),
       channel: 'whatsapp',
       sender: senderKey,
-      input: hasAudio ? VOICE_TURN_INPUT : turnInputFor(inbound.text, inbound.photos),
+      input: hasLocation
+        ? LOCATION_TURN_INPUT
+        : (hasAudio ? VOICE_TURN_INPUT : turnInputFor(inbound.text, inbound.photos)),
       reply: result.turnReply || result.reply,
       intent: result.intent,
       ticketId: result.ticketId,
@@ -677,7 +695,22 @@ export function createRequestHandler({
       text: result.reply,
       idempotencyKey: `fixflow-wa-${eventId}`,
     };
-    rememberWhatsappEvent(eventId, { status: 'pending_send', at: nowIso(), sendArgs });
+    const createdJob = result.intent === 'job_created' && result.ticketId
+      ? afterWorkspace?.jobs?.find((job) => job.id === result.ticketId)
+      : null;
+    const locationRequestArgs = createdJob && !createdJob.location
+      ? {
+          chatId: inbound.chatId,
+          body: LOCATION_REQUEST_BODY,
+          idempotencyKey: `fixflow-wa-${eventId}-location`,
+        }
+      : null;
+    rememberWhatsappEvent(eventId, {
+      status: 'pending_send',
+      at: nowIso(),
+      sendArgs,
+      locationRequestArgs,
+    });
 
     await persistResult({
       sender: senderKey,
@@ -692,6 +725,7 @@ export function createRequestHandler({
       logger.error(`[fixflow] WhatsApp reply failed: ${redactSensitive(String(error?.message || error))}`);
       return sendJson(res, 500, { error: 'reply_send_failed' });
     }
+    if (locationRequestArgs) await sendWhatsappLocationRequest(locationRequestArgs);
 
     rememberWhatsappEvent(eventId, { status: 'done', at: nowIso() });
     return sendJson(res, 200, { received: true, duplicate: false, intent: result.intent });
@@ -782,7 +816,7 @@ export function createRequestHandler({
       channel: 'web',
       sender: webSender,
       input: turnInputFor(body.message, mockPhotos),
-      reply: result.reply,
+      reply: result.turnReply || result.reply,
       intent: result.intent,
       ticketId: result.ticketId,
     });

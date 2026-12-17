@@ -61,11 +61,13 @@ export function createFakeLinq({ failNext = 0 } = {}) {
 
 export function createFakeWhatsapp({ failNext = 0 } = {}) {
   const sent = [];
+  const locationRequests = [];
   let failuresRemaining = failNext;
   return {
     configured: true,
     apiKey: 'offline-fake-whatsapp-api-key-not-real',
     sent,
+    locationRequests,
     setFailures(count) {
       failuresRemaining = count;
     },
@@ -77,6 +79,18 @@ export function createFakeWhatsapp({ failNext = 0 } = {}) {
       sent.push({ ...args });
       return {
         id: `fake_wa_msg_${sent.length}`,
+        chat_id: args.chatId,
+        status: 'accepted',
+      };
+    },
+    async sendLocationRequest(args) {
+      if (failuresRemaining > 0) {
+        failuresRemaining -= 1;
+        throw new Error('simulated WhatsApp outage');
+      }
+      locationRequests.push({ ...args });
+      return {
+        id: `fake_wa_location_request_${locationRequests.length}`,
         chat_id: args.chatId,
         status: 'accepted',
       };

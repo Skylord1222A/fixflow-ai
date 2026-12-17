@@ -6,6 +6,12 @@ import {
   normalizeCurrencyCode,
 } from './currency.js';
 import {
+  buildLocationStatusLines,
+  parseLocationText,
+  sanitizeLocation,
+  sanitizePinLocation,
+} from './location.js';
+import {
   normalizeCustomerTokens,
   normalizeNaturalAmount,
   parseNaturalDone,
@@ -68,6 +74,7 @@ function buildStartReply(currencyCode) {
     'DONE FF-001',
     'PAID FF-001',
     'LIST',
+    'LOCATION FF-001 12 Main St, Ikeja',
     '',
     'Urgency: low, normal, high, or urgent. Send START anytime for this list.',
   ].join('\n');
@@ -318,12 +325,14 @@ function historyNote(entry, currencyCode) {
 }
 
 function buildStatusReply(job, currencyCode) {
+  const locationLines = buildLocationStatusLines(job.location);
   return [
     `${job.id} | Status: ${job.status}`,
     `Customer: ${job.customer}`,
     `Issue: ${job.issue}`,
     `Urgency: ${job.urgency}`,
     formatPhotoLine(job.photos),
+    ...locationLines,
     `Quote: ${job.quote ? formatMoney(job.quote.amountCents, currencyCode) : 'not set'}`,
     'History:',
     ...job.history.map((entry) => `- ${formatTimestamp(entry.at)} - ${historyNote(entry, currencyCode)} [${entry.status}]`),
@@ -436,6 +445,7 @@ function deserializeJob(raw) {
   }
 
   const voiceNotes = sanitizeVoiceNotes(raw.voiceNotes);
+  const location = sanitizeLocation(raw.location);
   const job = {
     id,
     customer,
@@ -451,6 +461,7 @@ function deserializeJob(raw) {
     history,
   };
   if (voiceNotes.length > 0) job.voiceNotes = voiceNotes;
+  if (location) job.location = location;
   return job;
 }
 
@@ -488,6 +499,7 @@ function deserializeWorkspace(raw) {
     currency,
     pendingPhotos: sanitizePhotos(data.pendingPhotos),
     pendingVoice: sanitizePendingVoice(data.pendingVoice),
+    pendingLocation: sanitizeLocation(data.pendingLocation),
   };
 }
 
@@ -531,6 +543,7 @@ export class FixFlowBrain {
       jobs: [...workspace.jobs.values()].map((job) => structuredClone(job)),
       pendingPhotos: structuredClone(workspace.pendingPhotos || []),
       pendingVoice: workspace.pendingVoice ? structuredClone(workspace.pendingVoice) : null,
+      pendingLocation: workspace.pendingLocation ? structuredClone(workspace.pendingLocation) : null,
     };
   }
 
@@ -564,6 +577,7 @@ export class FixFlowBrain {
         currency: null,
         pendingPhotos: [],
         pendingVoice: null,
+        pendingLocation: null,
       };
       this.workspaces.set(senderKey, workspace);
     }
@@ -743,6 +757,7 @@ export class FixFlowBrain {
     if (/^STATUS\b/i.test(text)) return this._handleStatus(senderKey, text);
     if (/^DONE\b/i.test(text)) return this._handleDone(senderKey, text);
     if (/^PAID\b/i.test(text)) return this._handlePaid(senderKey, text);
+    if (/^LOCATION\b/i.test(text)) return this._handleLocation(senderKey, text);
     if (/^LIST\b/i.test(text)) {
       return this._result('list_format_error', 'Send LIST by itself to see open jobs.\nExample: LIST');
     }
@@ -848,6 +863,8 @@ export class FixFlowBrain {
     const ticketId = `FF-${String(workspace.nextTicket).padStart(3, '0')}`;
     workspace.nextTicket += 1;
     const attachedPhotos = Array.isArray(workspace.pendingPhotos) ? workspace.pendingPhotos.splice(0) : [];
+    const attachedLocation = workspace.pendingLocation ? structuredClone(workspace.pendingLocation) : null;
+    if (attachedLocation) workspace.pendingLocation = null;
 
     const at = this._nowIso();
     const job = {
@@ -864,6 +881,7 @@ export class FixFlowBrain {
       photos: attachedPhotos,
       history: [{ at, type: 'created', status: 'NEW', note: 'Created' }],
     };
+    if (attachedLocation) job.location = attachedLocation;
     workspace.jobs.set(ticketId, job);
 
     const urgencyLine = urgencyDefaulted
@@ -1114,6 +1132,77 @@ export class FixFlowBrain {
     return this._applyPaid(senderKey, resolved.job);
   }
 
+  recordLocation(sender, rawLocation) {
+    const senderKey = normalizeSender(sender);
+    if (!senderKey) return this._result('error', UNKNOWN_INPUT_REPLY);
+    const location = sanitizePinLocation(rawLocation);
+    if (!location) {
+      return this._result(
+        'location_invalid',
+        'Location pin was invalid: latitude must be between -90 and 90 and longitude between -180 and 180. Nothing was saved.',
+      );
+    }
+    location.sharedAt = this._nowIso();
+    const workspace = this._workspace(senderKey);
+    const openJobs = [...workspace.jobs.values()].filter((job) => job.status !== 'PAID');
+    const job = openJobs[openJobs.length - 1];
+    if (!job) {
+      workspace.pendingLocation = location;
+      return this._result(
+        'location_pending',
+        [
+          'Location saved for your next job.',
+          'No open job to attach it to yet - it will attach to the next job you create from this number.',
+          'This is a one-time pin, not live tracking.',
+        ].join('\n'),
+      );
+    }
+    job.location = location;
+    job.updatedAt = location.sharedAt;
+    return this._result(
+      'location_saved',
+      `Location saved for ${job.id}.\nThis is a one-time pin, not live tracking.`,
+      job.id,
+    );
+  }
+
+  _handleLocation(senderKey, text) {
+    const match = /^LOCATION(?:\s+(\S+))?(?:\s+(.+))?$/i.exec(text);
+    if (!match || !match[1] || !match[2]) {
+      return this._result(
+        'location_format_error',
+        'Include a ticket and an address or maps link.\nExample: LOCATION FF-001 12 Main St, Ikeja',
+      );
+    }
+    const found = this._lookup(senderKey, 'LOCATION', match[1]);
+    if (found.error) return found.error;
+    const { job } = found;
+    if (job.status === 'PAID') {
+      return this._result(
+        'location_locked',
+        `Ticket ${job.id} is already PAID and closed, so its location can't be changed.\nNothing was saved.`,
+        job.id,
+      );
+    }
+    const parsed = parseLocationText(match[2], this._nowIso());
+    if (parsed.error) {
+      const detail = parsed.error === 'too_long'
+        ? 'Location details are too long (max 1000 characters). Nothing was saved.'
+        : 'That maps link is not valid. Use an http(s) link or a plain address. Nothing was saved.';
+      return this._result(
+        'location_format_error',
+        `${detail}\nExample: LOCATION FF-001 12 Main St, Ikeja`,
+      );
+    }
+    job.location = parsed.location;
+    job.updatedAt = parsed.location.sharedAt;
+    return this._result(
+      'location_saved',
+      `Location saved for ${job.id}.\nThis is a one-time pin, not live tracking.`,
+      job.id,
+    );
+  }
+
   _handleStatus(senderKey, text) {
     const match = /^STATUS\s+(\S+)$/i.exec(text);
     if (!match) {
@@ -1121,7 +1210,11 @@ export class FixFlowBrain {
     }
     const found = this._lookup(senderKey, 'STATUS', match[1]);
     if (found.error) return found.error;
-    return this._result('status', buildStatusReply(found.job, this._currencyFor(senderKey)), found.job.id);
+    const result = this._result('status', buildStatusReply(found.job, this._currencyFor(senderKey)), found.job.id);
+    if (found.job.location) {
+      result.turnReply = `Status sent for ${found.job.id}. Location details are hidden from the turn log.`;
+    }
+    return result;
   }
 
   _handleDone(senderKey, text) {

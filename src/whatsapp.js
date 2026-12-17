@@ -3,6 +3,7 @@ import {
   safeAudioFilename,
   safeAudioMimeType,
 } from './voice.js';
+import { sanitizePinLocation } from './location.js';
 
 export const DEFAULT_WHATSAPP_BASE_URL = 'https://whatsapp.messages.api.linqapp.com/v1';
 
@@ -64,6 +65,40 @@ export function createWhatsappClient({
         return null;
       }
     },
+
+    async sendLocationRequest({ chatId, body, idempotencyKey } = {}) {
+      if (!key) throw new WhatsappNotConfiguredError();
+      if (typeof chatId !== 'string' || !chatId) throw new Error('chatId is required');
+      if (typeof body !== 'string' || !body || body.length > 1024) {
+        throw new Error('body is required and must be 1024 characters or fewer');
+      }
+
+      const headers = {
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
+      };
+      if (typeof idempotencyKey === 'string' && idempotencyKey) {
+        headers['Idempotency-Key'] = idempotencyKey;
+      }
+
+      const response = await fetchImpl(
+        `${normalizedBaseUrl}/chats/${encodeURIComponent(chatId)}/messages`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ parts: [{ type: 'location_request', body }] }),
+          signal: AbortSignal.timeout(timeoutMs),
+        },
+      );
+
+      if (!response || !response.ok) throw new WhatsappApiError(response?.status ?? 0);
+
+      try {
+        return await response.json();
+      } catch {
+        return null;
+      }
+    },
   };
 }
 
@@ -81,6 +116,10 @@ function isInboundImagePart(part) {
 
 function isInboundAudioPart(part) {
   return Boolean(part && part.type === 'media' && part.kind === 'audio');
+}
+
+function isInboundLocationPart(part) {
+  return Boolean(part && part.type === 'location');
 }
 
 function normalizeWhatsappImagePart(part, receivedAt) {
@@ -155,6 +194,8 @@ export function extractWhatsappMessageReceived(event, options = {}) {
   const photos = [];
   const audio = [];
   const audioSources = [];
+  let sawLocation = false;
+  let location = null;
   for (const part of parts) {
     if (!part) continue;
     if (part.type === 'text' && typeof part.body === 'string') {
@@ -170,6 +211,12 @@ export function extractWhatsappMessageReceived(event, options = {}) {
       const normalized = normalizeWhatsappAudioPart(part, receivedAt);
       audio.push(normalized.metadata);
       audioSources.push(normalized.source);
+      continue;
+    }
+    if (isInboundLocationPart(part)) {
+      sawLocation = true;
+      const normalized = sanitizePinLocation(part);
+      if (normalized) location = normalized;
     }
   }
   const text = textBlocks.join('\n');
@@ -194,5 +241,7 @@ export function extractWhatsappMessageReceived(event, options = {}) {
     extracted.audio = audio;
     attachAudioSources(extracted, audioSources);
   }
+  if (location) extracted.location = location;
+  else if (sawLocation) extracted.invalidLocation = true;
   return extracted;
 }
