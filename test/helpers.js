@@ -64,6 +64,7 @@ export function createFakeWhatsapp({ failNext = 0 } = {}) {
   let failuresRemaining = failNext;
   return {
     configured: true,
+    apiKey: 'offline-fake-whatsapp-api-key-not-real',
     sent,
     setFailures(count) {
       failuresRemaining = count;

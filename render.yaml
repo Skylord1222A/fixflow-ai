@@ -28,6 +28,12 @@ services:
         sync: false
       - key: LINQ_WHATSAPP_WEBHOOK_SECRET
         sync: false
+      # Voice-note transcription via Groq Whisper (optional). Leave the key blank
+      # to answer voice notes honestly with "please type it" and no job created.
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_LANGUAGE
+        sync: false
       # Durable persistence via Supabase Free (optional). Leave blank to run
       # with honest in-memory fallback; state then resets on restart/redeploy.
       # SUPABASE_URL is the project URL only (no /rest/v1).

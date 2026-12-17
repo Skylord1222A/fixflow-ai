@@ -14,6 +14,7 @@ import {
   parseNaturalQuote,
   stripCustomerTitles,
 } from './natural.js';
+import { sanitizeVoiceMetadata } from './voice.js';
 
 const ALLOWED_URGENCIES = ['low', 'normal', 'high', 'urgent'];
 const MAX_CUSTOMER_LENGTH = 80;
@@ -24,6 +25,31 @@ const MONEY_PATTERN = /^\$?((?:\d{1,3}(?:,\d{3})+|\d+))(?:\.(\d{1,2}))?$/;
 const MAX_PHOTOS = 10;
 const PHOTO_ID_PATTERN = /^[A-Za-z0-9._:-]{1,120}$/;
 const PHOTO_MIME_PATTERN = /^image\/[a-z0-9.+-]{1,60}$/;
+const VOICE_PENDING_TTL_MS = 10 * 60 * 1000;
+const MAX_VOICE_TRANSCRIPT_LENGTH = 4000;
+const MAX_VOICE_NOTES = 10;
+const VOICE_SAVEABLE_INTENTS = new Set([
+  'job_created',
+  'quote_recorded',
+  'quote_updated',
+  'quote_unchanged',
+  'quote_locked',
+  'job_done',
+  'payment_recorded',
+  'done_needs_quote',
+  'done_already',
+  'done_already_paid',
+  'paid_needs_done',
+  'payment_already_recorded',
+]);
+const VOICE_APPLIED_INTENTS = new Set([
+  'job_created',
+  'quote_recorded',
+  'quote_updated',
+  'job_done',
+  'payment_recorded',
+]);
+export const VOICE_PREVIEW_TTL_MS = VOICE_PENDING_TTL_MS;
 
 export const JOB_EXAMPLE = 'JOB: Jane Doe, brake pads grinding, high';
 export const NATURAL_JOB_EXAMPLE = 'Mrs Ada brought Camry, brake pads noisy, urgent';
@@ -124,6 +150,93 @@ function sanitizePhotos(rawPhotos) {
     if (photo) photos.push(photo);
   }
   return photos;
+}
+
+function sanitizeVoiceNotes(rawNotes) {
+  if (!Array.isArray(rawNotes)) return [];
+  const notes = [];
+  for (const raw of rawNotes) {
+    if (notes.length >= MAX_VOICE_NOTES) break;
+    const note = sanitizeVoiceMetadata(raw);
+    if (note) notes.push(note);
+  }
+  return notes;
+}
+
+function sanitizePendingVoice(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (typeof raw.transcript !== 'string') return null;
+  const transcript = raw.transcript.replace(/\s+/g, ' ').trim().slice(0, MAX_VOICE_TRANSCRIPT_LENGTH);
+  if (!transcript) return null;
+  if (typeof raw.createdAt !== 'string' || Number.isNaN(Date.parse(raw.createdAt))) return null;
+  if (typeof raw.expiresAt !== 'string' || Number.isNaN(Date.parse(raw.expiresAt))) return null;
+  const pending = {
+    transcript,
+    createdAt: new Date(raw.createdAt).toISOString(),
+    expiresAt: new Date(raw.expiresAt).toISOString(),
+  };
+  const metadata = sanitizeVoiceMetadata(raw.metadata);
+  if (metadata) pending.metadata = metadata;
+  return pending;
+}
+
+function buildVoiceUnparseableReply(transcript) {
+  return [
+    `Voice note transcript: "${transcript}"`,
+    "I couldn't turn that into a job update, so nothing was saved.",
+    'Who is the customer, and what is the issue?',
+    'Send both in one message, for example:',
+    NATURAL_JOB_EXAMPLE,
+  ].join('\n');
+}
+
+function buildVoicePreviewSummary(preview) {
+  const { result, dryWorkspace } = preview;
+  if (result.intent === 'job_created') {
+    const job = dryWorkspace?.jobs?.get(result.ticketId);
+    if (job) {
+      const lines = [
+        `Will create job ${job.id} - status NEW:`,
+        `Customer: ${job.customer}`,
+        `Issue: ${job.issue}`,
+        `Urgency: ${job.urgency}`,
+      ];
+      if (Array.isArray(job.photos) && job.photos.length > 0) lines.push(formatPhotoLine(job.photos));
+      return lines.join('\n');
+    }
+  }
+  if (result.intent === 'quote_recorded') return result.reply.replace(/^Quote recorded/, 'Will record quote');
+  if (result.intent === 'quote_updated') return result.reply.replace(/^Quote updated/, 'Will update quote');
+  if (result.intent === 'quote_unchanged') return `No change: ${result.reply}`;
+  if (result.intent === 'quote_locked') {
+    return `Guard applies - this will be refused when you reply YES:\n${result.reply}`;
+  }
+  if (result.intent === 'job_done') {
+    return `Will mark the job DONE when you reply YES:\n${result.reply}`;
+  }
+  if (result.intent === 'payment_recorded') {
+    return `Will record payment when you reply YES:\n${result.reply}`;
+  }
+  if (
+    result.intent === 'done_needs_quote'
+    || result.intent === 'done_already'
+    || result.intent === 'done_already_paid'
+    || result.intent === 'paid_needs_done'
+    || result.intent === 'payment_already_recorded'
+  ) {
+    return `Guard applies - this will be refused when you reply YES:\n${result.reply}`;
+  }
+  return result.reply;
+}
+
+function buildVoicePreviewReply(transcript, preview) {
+  return [
+    `Voice note transcript: "${transcript}"`,
+    'Preview only - nothing has been saved yet.',
+    buildVoicePreviewSummary(preview),
+    '',
+    'Reply YES to save, or NO to cancel. This preview expires in 10 minutes.',
+  ].join('\n');
 }
 
 function isPhotoUnavailable(photo) {
@@ -322,7 +435,8 @@ function deserializeJob(raw) {
     history.push({ at: createdAt, type: 'created', status: 'NEW', note: 'Created' });
   }
 
-  return {
+  const voiceNotes = sanitizeVoiceNotes(raw.voiceNotes);
+  const job = {
     id,
     customer,
     issue,
@@ -336,6 +450,8 @@ function deserializeJob(raw) {
     photos: sanitizePhotos(raw.photos),
     history,
   };
+  if (voiceNotes.length > 0) job.voiceNotes = voiceNotes;
+  return job;
 }
 
 function deserializeWorkspace(raw) {
@@ -371,6 +487,7 @@ function deserializeWorkspace(raw) {
     jobs,
     currency,
     pendingPhotos: sanitizePhotos(data.pendingPhotos),
+    pendingVoice: sanitizePendingVoice(data.pendingVoice),
   };
 }
 
@@ -413,6 +530,7 @@ export class FixFlowBrain {
       currency: workspace.currency || null,
       jobs: [...workspace.jobs.values()].map((job) => structuredClone(job)),
       pendingPhotos: structuredClone(workspace.pendingPhotos || []),
+      pendingVoice: workspace.pendingVoice ? structuredClone(workspace.pendingVoice) : null,
     };
   }
 
@@ -440,7 +558,13 @@ export class FixFlowBrain {
   _workspace(senderKey) {
     let workspace = this.workspaces.get(senderKey);
     if (!workspace) {
-      workspace = { nextTicket: 1, jobs: new Map(), currency: null, pendingPhotos: [] };
+      workspace = {
+        nextTicket: 1,
+        jobs: new Map(),
+        currency: null,
+        pendingPhotos: [],
+        pendingVoice: null,
+      };
       this.workspaces.set(senderKey, workspace);
     }
     return workspace;
@@ -490,24 +614,112 @@ export class FixFlowBrain {
     return { ticketId, job };
   }
 
-  respond(sender, input, options = {}) {
+  stageVoice(sender, inputTranscript, metadata = null) {
     const senderKey = normalizeSender(sender);
-    if (!senderKey) return this._result('error', UNKNOWN_INPUT_REPLY);
-
-    const text = typeof input === 'string' ? input.replace(/\s+/g, ' ').trim() : '';
-    const incomingPhotos = sanitizePhotos(options?.photos);
-    if (incomingPhotos.length > 0) {
-      const workspace = this._workspace(senderKey);
-      workspace.pendingPhotos = sanitizePhotos([...(workspace.pendingPhotos || []), ...incomingPhotos]);
-      if (!text) {
-        return this._result(
-          'photo_needs_details',
-          buildPhotoClarificationReply(workspace.pendingPhotos),
-        );
-      }
+    if (!senderKey) {
+      return { intent: 'error', reply: UNKNOWN_INPUT_REPLY, turnReply: UNKNOWN_INPUT_REPLY };
     }
-    if (!text) return this._result('unknown', UNKNOWN_INPUT_REPLY);
+    const transcript = typeof inputTranscript === 'string'
+      ? inputTranscript.replace(/\s+/g, ' ').trim().slice(0, MAX_VOICE_TRANSCRIPT_LENGTH)
+      : '';
+    const existing = this.workspaces.get(senderKey);
+    if (existing) existing.pendingVoice = null;
 
+    if (!transcript) {
+      const reply = buildVoiceUnparseableReply('(empty)');
+      return {
+        intent: 'voice_unparseable',
+        reply,
+        turnReply: 'Voice note transcript was empty; asked for customer and issue. Nothing was saved.',
+      };
+    }
+
+    const preview = this._previewVoice(senderKey, transcript);
+    if (!preview.saveable) {
+      return {
+        intent: 'voice_unparseable',
+        reply: buildVoiceUnparseableReply(transcript),
+        turnReply: 'Voice note could not be turned into a job update; asked for customer and issue. Nothing was saved.',
+      };
+    }
+
+    const workspace = this._workspace(senderKey);
+    const nowIso = this._nowIso();
+    const expiresAt = new Date(Date.parse(nowIso) + VOICE_PENDING_TTL_MS).toISOString();
+    const pending = { transcript, createdAt: nowIso, expiresAt };
+    const safeMetadata = sanitizeVoiceMetadata(metadata);
+    if (safeMetadata) pending.metadata = safeMetadata;
+    workspace.pendingVoice = pending;
+
+    return {
+      intent: 'voice_preview',
+      reply: buildVoicePreviewReply(transcript, preview),
+      turnReply: 'Voice note transcribed. Preview sent; waiting for YES to save or NO to cancel. Nothing was saved yet.',
+      previewIntent: preview.result.intent,
+      expiresAt,
+    };
+  }
+
+  _previewVoice(senderKey, transcript) {
+    const snapshot = this.exportWorkspace(senderKey);
+    const dry = new FixFlowBrain({ now: this.now });
+    if (snapshot) {
+      dry.restoreWorkspaces([{
+        senderKey,
+        data: { ...snapshot, pendingVoice: null },
+      }]);
+    }
+    const result = dry.respond(senderKey, transcript);
+    return {
+      result,
+      saveable: VOICE_SAVEABLE_INTENTS.has(result.intent),
+      dryWorkspace: dry.workspaces.get(senderKey),
+    };
+  }
+
+  _attachVoiceMetadata(senderKey, ticketId, rawMetadata) {
+    const metadata = sanitizeVoiceMetadata(rawMetadata);
+    if (!metadata) return;
+    const job = this.workspaces.get(senderKey)?.jobs?.get(ticketId);
+    if (!job) return;
+    if (!Array.isArray(job.voiceNotes)) job.voiceNotes = [];
+    if (job.voiceNotes.length < MAX_VOICE_NOTES) job.voiceNotes.push(metadata);
+  }
+
+  _handleVoiceDecision(senderKey, decision) {
+    const workspace = this.workspaces.get(senderKey);
+    const pending = workspace?.pendingVoice;
+    if (!pending) return null;
+
+    if (decision === 'NO') {
+      workspace.pendingVoice = null;
+      return this._result(
+        'voice_cancelled',
+        'Canceled - nothing was saved. The voice-note preview was discarded.',
+      );
+    }
+
+    const nowMs = Date.parse(this._nowIso());
+    const expiresMs = Date.parse(pending.expiresAt);
+    if (!Number.isFinite(expiresMs) || nowMs >= expiresMs) {
+      workspace.pendingVoice = null;
+      return this._result(
+        'voice_expired',
+        'That voice-note preview expired after 10 minutes, so nothing was saved.\nPlease resend the voice note, or type the job details.',
+      );
+    }
+
+    const transcript = pending.transcript;
+    const metadata = pending.metadata || null;
+    workspace.pendingVoice = null;
+    const result = this._routeText(senderKey, transcript);
+    if (VOICE_APPLIED_INTENTS.has(result.intent) && result.ticketId) {
+      this._attachVoiceMetadata(senderKey, result.ticketId, metadata);
+    }
+    return result;
+  }
+
+  _routeText(senderKey, text) {
     const upper = text.toUpperCase();
     if (upper === 'START') return this._result('start', buildStartReply(this._currencyFor(senderKey)));
     if (upper === 'LIST') return this._handleList(senderKey);
@@ -542,6 +754,33 @@ export class FixFlowBrain {
     const naturalJob = this._handleNaturalJob(senderKey, text);
     if (naturalJob) return naturalJob;
     return this._result('unknown', UNKNOWN_INPUT_REPLY);
+  }
+
+  respond(sender, input, options = {}) {
+    const senderKey = normalizeSender(sender);
+    if (!senderKey) return this._result('error', UNKNOWN_INPUT_REPLY);
+
+    const text = typeof input === 'string' ? input.replace(/\s+/g, ' ').trim() : '';
+    const upper = text.toUpperCase();
+    if (upper === 'YES' || upper === 'NO') {
+      const decision = this._handleVoiceDecision(senderKey, upper);
+      if (decision) return decision;
+    }
+
+    const incomingPhotos = sanitizePhotos(options?.photos);
+    if (incomingPhotos.length > 0) {
+      const workspace = this._workspace(senderKey);
+      workspace.pendingPhotos = sanitizePhotos([...(workspace.pendingPhotos || []), ...incomingPhotos]);
+      if (!text) {
+        return this._result(
+          'photo_needs_details',
+          buildPhotoClarificationReply(workspace.pendingPhotos),
+        );
+      }
+    }
+    if (!text) return this._result('unknown', UNKNOWN_INPUT_REPLY);
+
+    return this._routeText(senderKey, text);
   }
 
   _handleCurrency(senderKey, text) {

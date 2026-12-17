@@ -33,7 +33,7 @@
         <div class="hero-copy">
           <p class="kicker">TEXT-TO-JOB WORKBENCH</p>
           <h1>Run your service jobs from the thread you already have.</h1>
-          <p class="hero-lede">FixFlow AI turns plain text messages into real job tickets for mechanics, electricians, and plumbers. Text naturally - "Mrs Ada brought Camry, brake pads noisy, urgent" - or use short commands. No app to install. No login. Your customer, the issue, the quote, and the receipt - all in one conversation.</p>
+          <p class="hero-lede">FixFlow AI turns plain text messages into real job tickets for mechanics, electricians, and plumbers. Text naturally - "Mrs Ada brought Camry, brake pads noisy, urgent" - or use short commands. Send a voice note and FixFlow transcribes it, shows a preview, and saves only after you reply YES. No app to install. No login. Your customer, the issue, the quote, and the receipt - all in one conversation.</p>
 
           <div class="hero-cta" data-testid="sms-cta">
             <a id="text-start" class="sms-button" href="__SMS_HREF__" __SMS_ATTRS__ data-sms-cta>
@@ -121,7 +121,7 @@
           <article class="feature-card">
             <span class="feature-num">02</span>
             <h3>Create the job</h3>
-            <p>Text plain English like <code>Mrs Ada brought Camry, brake pads noisy, urgent</code> or the command <code>JOB: customer, issue, urgency</code>. Either opens ticket <code>FF-001</code> with status <code>NEW</code>. Each sender gets their own ticket counter. Attach a photo with a natural-language caption and FixFlow stores photo metadata and count on the job - the image alone asks who the customer is and what the issue is, then attaches to the next job from that number. No diagnosis is made from photos.</p>
+            <p>Text plain English like <code>Mrs Ada brought Camry, brake pads noisy, urgent</code> or the command <code>JOB: customer, issue, urgency</code>. Either opens ticket <code>FF-001</code> with status <code>NEW</code>. Each sender gets their own ticket counter. Attach a photo with a natural-language caption and FixFlow stores photo metadata and count on the job - the image alone asks who the customer is and what the issue is, then attaches to the next job from that number. No diagnosis is made from photos. Voice notes are transcribed into a preview first: nothing is saved until you reply <code>YES</code>, and <code>NO</code> cancels.</p>
           </article>
           <article class="feature-card">
             <span class="feature-num">03</span>
@@ -191,6 +191,14 @@
               <span role="cell">Asks who the customer is and what the issue is without creating a job. Once you send the details, the pending photo attaches to the next job created from the same sender</span>
             </div>
             <div class="command-row" role="row">
+              <code role="cell">Voice note (WhatsApp audio or iMessage audio/* / .m4a)</code>
+              <span role="cell">Transcribed with Groq Whisper (20-second timeout, 10 MB limit), then FixFlow sends a preview with the transcript and the planned change. Nothing is saved until you reply <code>YES</code>; <code>NO</code> cancels. Previews expire after 10 minutes, a new voice note replaces the old preview, and an unparseable transcript asks who the customer is and what the issue is. Audio bytes and media URLs are never stored; <code>/api/turns</code> shows <code>[voice note]</code> only. If transcription has no key or fails, FixFlow honestly asks you to type it - it never invents a transcript</span>
+            </div>
+            <div class="command-row" role="row">
+              <code role="cell">YES / NO (while a voice preview is pending)</code>
+              <span role="cell"><code>YES</code> applies the pending transcript through the same brain and guards (quote, <code>DONE</code>, and <code>PAID</code> rules still apply); <code>NO</code> discards the preview. Nothing mutates before <code>YES</code>, and an expired preview asks you to resend the voice note</span>
+            </div>
+            <div class="command-row" role="row">
               <code role="cell">Mrs Ada brought Camry, brake pads noisy, urgent</code>
               <span role="cell">Plain-English job intake. Missing urgency defaults to <code>normal</code>; missing customer or issue gets a clarifying question instead of a guessed job</span>
             </div>
@@ -217,6 +225,7 @@
               <li><strong>Durable when configured.</strong> With Supabase credentials set, jobs, currency, history, and recent turns are saved and restored after restarts or redeploys. Without storage, FixFlow runs honestly in memory and reports <code>durable: false</code> on <code>/api/health</code>.</li>
               <li><strong>Duplicate-safe webhooks.</strong> Redelivered Linq events are deduplicated by <code>event_id</code>, so a retry never creates a second job.</li>
               <li><strong>Photos are references only.</strong> Only safe attachment metadata and counts are stored in the workspace: WhatsApp <code>media_id</code>, <code>kind</code>, <code>caption</code>, <code>availability</code>, receive time; iMessage <code>id</code>, <code>filename</code>, <code>mime_type</code>. Media URLs from Linq are dropped and never downloaded, persisted, logged, or returned; unavailable photos are counted honestly, and FixFlow never diagnoses from a photo.</li>
+              <li><strong>Voice notes confirm before saving.</strong> A voice note is transcribed and previewed first. Nothing changes until you reply <code>YES</code>; <code>NO</code> cancels, previews expire after 10 minutes, a new voice note replaces the old preview, and unparseable audio asks for customer and issue. Audio downloads use trusted origins only with no redirects, audio bytes and URLs are never stored or returned, and <code>/api/turns</code> records <code>[voice note]</code> without transcript or URL. Missing transcription keys, rate limits, errors, or empty results get an honest "please type it" reply - no invented transcript or job.</li>
               <li><strong>Private by default.</strong> Phone numbers and emails are redacted from the public turns feed and never logged raw.</li>
             </ul>
           </aside>
@@ -229,7 +238,7 @@
         <div class="section-head">
           <p class="kicker">LIVE WEB TESTER</p>
           <h2>Text the brain from your browser.</h2>
-          <p class="section-lede">This posts to <code>POST /api/brain</code> and runs the exact same deterministic brain as the SMS and WhatsApp webhooks - plain English or commands. Your demo workspace lives under a <code>web:</code> namespace, so it never touches phone-number data. Default display currency is <code>NGN</code>; use the selector to switch per demo shop. The optional mock photo count tests image-style messages without uploading anything: choose 1 photo with a natural-job caption, or 1 photo with an empty message to see the clarify-then-attach flow. When Supabase persistence is configured, demo state, photo metadata, and recent turns survive a restart; otherwise they reset with the server.</p>
+          <p class="section-lede">This posts to <code>POST /api/brain</code> and runs the exact same deterministic brain as the SMS and WhatsApp webhooks - plain English or commands. Your demo workspace lives under a <code>web:</code> namespace, so it never touches phone-number data. Default display currency is <code>NGN</code>; use the selector to switch per demo shop. The optional mock photo count tests image-style messages without uploading anything: choose 1 photo with a natural-job caption, or 1 photo with an empty message to see the clarify-then-attach flow. Voice-note intake runs on the phone channels (this browser tester has no audio upload): a voice note is transcribed into a preview and only applied after <code>YES</code>, while unparseable audio asks for customer and issue. When Supabase persistence is configured, demo state, photo metadata, pending voice previews, and recent turns survive a restart; otherwise they reset with the server.</p>
         </div>
 
         <div class="tester-grid">
@@ -298,7 +307,7 @@
               <ul class="side-list">
                 <li><code>POST /api/brain</code> - same deterministic brain as SMS and WhatsApp (plain English and commands), plus optional <code>photos</code> count mock (0-4)</li>
                 <li><code>GET /api/turns</code> - last 5 turns, phone numbers and emails redacted</li>
-                <li><code>GET /api/health</code> - integration flags plus persistence backend, durability flag, and status, no secrets</li>
+                <li><code>GET /api/health</code> - integration flags, <code>transcription.configured</code> boolean, plus persistence backend, durability flag, and status, no secrets</li>
                 <li><code>POST /webhook</code> - Linq iMessage/SMS/RCS events, Standard Webhooks verified</li>
                 <li><code>POST /webhook/whatsapp</code> - Linq WhatsApp sandbox events, Standard Webhooks verified</li>
               </ul>
@@ -327,7 +336,7 @@
         <span class="footer-brand">FixFlow AI</span>
         <p class="footer-note">Deterministic text-to-job workbench for service shops. Built for the Linq Merry Shipmas track.</p>
       </div>
-      <p class="footer-meta">&copy; __YEAR__ FixFlow AI - local v4 - durable with Supabase, honest memory fallback, metadata-only photo counts</p>
+      <p class="footer-meta">&copy; __YEAR__ FixFlow AI - local v5 - durable with Supabase, honest memory fallback, metadata-only photo counts, voice-note confirm-before-save</p>
     </div>
   </footer>
 </body>

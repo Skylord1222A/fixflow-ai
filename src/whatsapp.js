@@ -1,3 +1,9 @@
+import {
+  attachAudioSources,
+  safeAudioFilename,
+  safeAudioMimeType,
+} from './voice.js';
+
 export const DEFAULT_WHATSAPP_BASE_URL = 'https://whatsapp.messages.api.linqapp.com/v1';
 
 export class WhatsappNotConfiguredError extends Error {
@@ -73,6 +79,10 @@ function isInboundImagePart(part) {
   return Boolean(part && part.type === 'media' && part.kind === 'image');
 }
 
+function isInboundAudioPart(part) {
+  return Boolean(part && part.type === 'media' && part.kind === 'audio');
+}
+
 function normalizeWhatsappImagePart(part, receivedAt) {
   const photo = { kind: 'image' };
   if (typeof part.media_id === 'string') {
@@ -99,6 +109,35 @@ function normalizeWhatsappImagePart(part, receivedAt) {
   return photo;
 }
 
+function normalizeWhatsappAudioPart(part, receivedAt) {
+  const audio = { kind: 'audio' };
+  if (typeof part.media_id === 'string') {
+    const mediaId = part.media_id.trim();
+    if (mediaId && mediaId.length <= 120 && /^[A-Za-z0-9._:-]+$/.test(mediaId)) {
+      audio.media_id = mediaId;
+    }
+  }
+  let availability = 'available';
+  if (typeof part.availability === 'string' && part.availability.trim()) {
+    availability = part.availability.trim().toLowerCase().slice(0, 40);
+  } else if (
+    typeof part.unavailable_reason === 'string'
+    && ['timed_out', 'capture_failed', 'expired'].includes(part.unavailable_reason.trim().toLowerCase())
+  ) {
+    availability = 'unavailable';
+  }
+  audio.availability = availability;
+  if (receivedAt) audio.receivedAt = receivedAt;
+  return {
+    metadata: audio,
+    source: {
+      url: typeof part.url === 'string' && part.url.trim() ? part.url.trim() : null,
+      filename: safeAudioFilename(part.filename),
+      mimeType: safeAudioMimeType(part.mime_type),
+    },
+  };
+}
+
 export function extractWhatsappMessageReceived(event, options = {}) {
   if (!event || typeof event !== 'object' || event.type !== 'message.received') return null;
   const data = event.data;
@@ -114,15 +153,24 @@ export function extractWhatsappMessageReceived(event, options = {}) {
   const parts = Array.isArray(message.parts) ? message.parts : [];
   const textBlocks = [];
   const photos = [];
+  const audio = [];
+  const audioSources = [];
   for (const part of parts) {
     if (!part) continue;
     if (part.type === 'text' && typeof part.body === 'string') {
       textBlocks.push(part.body);
       continue;
     }
-    if (!isInboundImagePart(part)) continue;
-    if (typeof part.caption === 'string') textBlocks.push(part.caption);
-    photos.push(normalizeWhatsappImagePart(part, receivedAt));
+    if (isInboundImagePart(part)) {
+      if (typeof part.caption === 'string') textBlocks.push(part.caption);
+      photos.push(normalizeWhatsappImagePart(part, receivedAt));
+      continue;
+    }
+    if (isInboundAudioPart(part)) {
+      const normalized = normalizeWhatsappAudioPart(part, receivedAt);
+      audio.push(normalized.metadata);
+      audioSources.push(normalized.source);
+    }
   }
   const text = textBlocks.join('\n');
 
@@ -142,5 +190,9 @@ export function extractWhatsappMessageReceived(event, options = {}) {
     botNumber: typeof message.from === 'string' && message.from ? message.from : null,
   };
   if (photos.length > 0) extracted.photos = photos;
+  if (audio.length > 0) {
+    extracted.audio = audio;
+    attachAudioSources(extracted, audioSources);
+  }
   return extracted;
 }

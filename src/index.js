@@ -42,6 +42,9 @@ const handler = createRequestHandler({
   smsNumber: config.smsNumber,
   whatsapp,
   whatsappWebhookSecret: config.whatsappWebhookSecret,
+  whatsappApiKey: config.whatsappApiKey,
+  groqApiKey: config.groqApiKey,
+  groqLanguage: config.groqLanguage,
 });
 const server = http.createServer(handler);
 
@@ -60,4 +63,5 @@ server.listen(config.port, '0.0.0.0', () => {
   console.log(`[fixflow] Linq reply sending: ${config.linqApiToken ? 'configured' : 'not configured'}`);
   console.log(`[fixflow] WhatsApp webhook verification: ${config.whatsappWebhookSecret ? 'configured' : 'not configured'}`);
   console.log(`[fixflow] WhatsApp reply sending: ${config.whatsappApiKey ? 'configured' : 'not configured'}`);
+  console.log(`[fixflow] voice transcription (Groq): ${config.groqApiKey ? `configured (${config.groqLanguage})` : 'not configured'}`);
 });

@@ -1,4 +1,9 @@
 import { DEFAULT_LINQ_BASE_URL } from './config.js';
+import {
+  attachAudioSources,
+  safeAudioFilename,
+  safeAudioMimeType,
+} from './voice.js';
 
 export class LinqNotConfiguredError extends Error {
   constructor(message = 'LINQ_API_TOKEN is not configured') {
@@ -82,6 +87,34 @@ function normalizeImageMediaPart(part) {
   return photo;
 }
 
+function normalizeAudioMediaPart(part) {
+  if (!part || part.type !== 'media') return null;
+  const rawMime = typeof part.mime_type === 'string' ? part.mime_type.trim() : '';
+  const rawFilename = typeof part.filename === 'string' ? part.filename.trim() : '';
+  const isAudioMime = /^audio\//i.test(rawMime);
+  const isM4aFilename = /\.m4a$/i.test(rawFilename);
+  if (!isAudioMime && !isM4aFilename) return null;
+
+  const metadata = {};
+  if (typeof part.id === 'string') {
+    const id = part.id.trim();
+    if (id && id.length <= 120 && /^[A-Za-z0-9._:-]+$/.test(id)) metadata.id = id;
+  }
+  const filename = safeAudioFilename(rawFilename);
+  if (filename) metadata.filename = filename;
+  const mimeType = safeAudioMimeType(rawMime);
+  if (mimeType) metadata.mime_type = mimeType;
+
+  return {
+    metadata,
+    source: {
+      url: typeof part.url === 'string' && part.url.trim() ? part.url.trim() : null,
+      filename: metadata.filename || filename,
+      mimeType: metadata.mime_type || mimeType,
+    },
+  };
+}
+
 export function extractMessageReceived(event) {
   if (!event || typeof event !== 'object' || event.event_type !== 'message.received') return null;
   const data = event.data;
@@ -95,6 +128,14 @@ export function extractMessageReceived(event) {
     .map((part) => part.value)
     .join('\n');
   const photos = parts.map(normalizeImageMediaPart).filter(Boolean);
+  const audio = [];
+  const audioSources = [];
+  for (const part of parts) {
+    const normalized = normalizeAudioMediaPart(part);
+    if (!normalized) continue;
+    audio.push(normalized.metadata);
+    audioSources.push(normalized.source);
+  }
 
   const chatId = legacy ? data.chat_id : data.chat?.id;
   const sender = legacy ? data.from ?? data.from_handle?.handle : data.sender_handle?.handle;
@@ -117,5 +158,9 @@ export function extractMessageReceived(event) {
     messageId,
   };
   if (photos.length > 0) extracted.photos = photos;
+  if (audio.length > 0) {
+    extracted.audio = audio;
+    attachAudioSources(extracted, audioSources);
+  }
   return extracted;
 }

@@ -9,6 +9,17 @@ import { redactDeep, redactSensitive } from './redact.js';
 import { createTurnLog } from './turns.js';
 import { verifyStandardWebhook } from './webhook.js';
 import { extractWhatsappMessageReceived, whatsappSenderKey } from './whatsapp.js';
+import {
+  AUDIO_TIMEOUT_MS,
+  GROQ_LANGUAGE_DEFAULT,
+  IMESSAGE_MEDIA_ORIGINS,
+  MAX_AUDIO_BYTES,
+  WHATSAPP_MEDIA_ORIGIN,
+  createGroqTranscriber,
+  downloadAudioFromUrl,
+  getAudioSources,
+  toAudioBytes,
+} from './voice.js';
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
@@ -19,6 +30,8 @@ const MAX_WEB_PHOTOS = 4;
 const MAX_EVENT_CACHE = 2000;
 const TURNS_LIMIT = 5;
 const WEB_SENDER_PREFIX = 'web:';
+const VOICE_TURN_INPUT = '[voice note]';
+const VOICE_EXAMPLE = 'Mrs Ada brought Camry, brake pads noisy, urgent';
 const PAGE_CSP = [
   "default-src 'self'",
   "script-src 'self'",
@@ -114,6 +127,28 @@ function turnInputFor(text, photos) {
   return value;
 }
 
+function voiceUnavailableReply() {
+  return [
+    "I couldn't get that voice note because the audio was unavailable, so nothing was saved.",
+    'Please type the job details instead, for example:',
+    VOICE_EXAMPLE,
+  ].join('\n');
+}
+
+function voiceTranscriptionFailedReply(reason) {
+  let lead = "I couldn't transcribe that voice note right now, so nothing was saved.";
+  if (reason === 'not_configured') {
+    lead = 'Voice transcription is not available right now, so nothing was saved.';
+  } else if (reason === 'audio_too_large') {
+    lead = 'That voice note is too large to transcribe (limit 10 MB), so nothing was saved.';
+  }
+  return [
+    lead,
+    'Please type the job details instead, for example:',
+    VOICE_EXAMPLE,
+  ].join('\n');
+}
+
 export function renderPage(template, { smsNumber, year }) {
   const live = isE164(smsNumber);
   const tokens = live
@@ -204,6 +239,14 @@ export function createRequestHandler({
   smsNumber = null,
   whatsapp = null,
   whatsappWebhookSecret = '',
+  groqApiKey = '',
+  groqLanguage = GROQ_LANGUAGE_DEFAULT,
+  transcriber = null,
+  fetchImpl = globalThis.fetch,
+  whatsappApiKey = '',
+  audioDownloader = null,
+  whatsappMediaOrigin = WHATSAPP_MEDIA_ORIGIN,
+  imessageMediaOrigins = IMESSAGE_MEDIA_ORIGINS,
   now = () => new Date(),
   publicDir = DEFAULT_PUBLIC_DIR,
   logger = console,
@@ -216,6 +259,18 @@ export function createRequestHandler({
   );
   const whatsappConfigured = Boolean(
     whatsapp && typeof whatsapp.sendText === 'function' && whatsapp.configured !== false,
+  );
+  const normalizedTranscriber = typeof transcriber === 'function'
+    ? { configured: true, transcribe: transcriber }
+    : (transcriber || createGroqTranscriber({
+      apiKey: groqApiKey,
+      language: groqLanguage,
+      fetchImpl,
+    }));
+  const transcriptionConfigured = Boolean(
+    normalizedTranscriber
+    && typeof normalizedTranscriber.transcribe === 'function'
+    && normalizedTranscriber.configured !== false,
   );
   const events = new Map();
   const whatsappEvents = new Map();
@@ -268,6 +323,124 @@ export function createRequestHandler({
         }));
     }
     if (tasks.length > 0) await Promise.all(tasks);
+  }
+
+  function resolveWhatsappApiKey() {
+    if (typeof whatsappApiKey === 'string' && whatsappApiKey.trim()) return whatsappApiKey.trim();
+    if (whatsapp && typeof whatsapp.apiKey === 'string') return whatsapp.apiKey.trim();
+    return '';
+  }
+
+  async function downloadInboundAudio(channel, source) {
+    if (typeof audioDownloader === 'function') {
+      try {
+        const custom = await audioDownloader({
+          channel,
+          source,
+          maxBytes: MAX_AUDIO_BYTES,
+          timeoutMs: AUDIO_TIMEOUT_MS,
+        });
+        if (!custom || typeof custom !== 'object') return { ok: false, error: 'audio_download_failed' };
+        if (!custom.ok) return { ok: false, error: custom.error || 'audio_download_failed' };
+        return {
+          ok: true,
+          bytes: toAudioBytes(custom.bytes),
+          filename: custom.filename,
+          mimeType: custom.mimeType,
+        };
+      } catch {
+        return { ok: false, error: 'audio_download_failed' };
+      }
+    }
+    if (channel === 'whatsapp') {
+      return downloadAudioFromUrl({
+        url: source?.url,
+        trustedOrigins: [whatsappMediaOrigin],
+        bearerToken: resolveWhatsappApiKey(),
+        fetchImpl,
+        timeoutMs: AUDIO_TIMEOUT_MS,
+        maxBytes: MAX_AUDIO_BYTES,
+      });
+    }
+    return downloadAudioFromUrl({
+      url: source?.url,
+      trustedOrigins: imessageMediaOrigins,
+      bearerToken: '',
+      fetchImpl,
+      timeoutMs: AUDIO_TIMEOUT_MS,
+      maxBytes: MAX_AUDIO_BYTES,
+    });
+  }
+
+  async function handleVoiceNote({ channel, senderKey, inbound }) {
+    const audioList = Array.isArray(inbound.audio) ? inbound.audio : [];
+    const metadata = audioList[0] || null;
+    const sources = getAudioSources(inbound);
+    const source = sources[0] || null;
+
+    if (
+      channel === 'whatsapp'
+      && metadata
+      && typeof metadata.availability === 'string'
+      && metadata.availability !== 'available'
+    ) {
+      const reply = voiceUnavailableReply();
+      return { intent: 'voice_unavailable', reply, turnReply: reply };
+    }
+
+    if (!transcriptionConfigured) {
+      const reply = voiceTranscriptionFailedReply('not_configured');
+      return { intent: 'voice_transcription_failed', reply, turnReply: reply };
+    }
+
+    const downloaded = await downloadInboundAudio(channel, source);
+    if (!downloaded || !downloaded.ok) {
+      if (downloaded?.error === 'audio_too_large') {
+        const reply = voiceTranscriptionFailedReply('audio_too_large');
+        return { intent: 'voice_transcription_failed', reply, turnReply: reply };
+      }
+      const reply = voiceUnavailableReply();
+      return { intent: 'voice_unavailable', reply, turnReply: reply };
+    }
+
+    const bytes = toAudioBytes(downloaded.bytes);
+    if (!bytes || bytes.length === 0) {
+      const reply = voiceUnavailableReply();
+      return { intent: 'voice_unavailable', reply, turnReply: reply };
+    }
+    if (bytes.length > MAX_AUDIO_BYTES) {
+      const reply = voiceTranscriptionFailedReply('audio_too_large');
+      return { intent: 'voice_transcription_failed', reply, turnReply: reply };
+    }
+
+    const filename = downloaded.filename || source?.filename || metadata?.filename || 'voice-note.m4a';
+    const mimeType = downloaded.mimeType || source?.mimeType || metadata?.mime_type || 'audio/mp4';
+
+    let transcription;
+    try {
+      transcription = await normalizedTranscriber.transcribe({ bytes, filename, mimeType });
+    } catch {
+      transcription = { ok: false, error: 'transcription_error' };
+    }
+
+    let text = '';
+    let failureReason = '';
+    if (typeof transcription === 'string') {
+      text = transcription;
+    } else if (transcription && typeof transcription === 'object') {
+      if (transcription.ok === false) {
+        failureReason = typeof transcription.error === 'string' ? transcription.error : 'transcription_error';
+      } else if (typeof transcription.text === 'string') {
+        text = transcription.text;
+      }
+    }
+    text = text.replace(/\s+/g, ' ').trim();
+    if (!text) {
+      const reply = voiceTranscriptionFailedReply(failureReason || 'empty_transcript');
+      return { intent: 'voice_transcription_failed', reply, turnReply: reply };
+    }
+
+    return brain.stageVoice(senderKey, text, metadata);
   }
 
   function rememberEvent(eventId, record) {
@@ -350,10 +523,19 @@ export function createRequestHandler({
 
     rememberEvent(eventId, { status: 'processing', at: nowIso() });
 
+    const hasAudio = Array.isArray(inbound.audio) && inbound.audio.length > 0;
     const beforeWorkspace = exportWorkspace(inbound.sender);
     let result;
     try {
-      result = brain.respond(inbound.sender, inbound.text, { photos: inbound.photos || [] });
+      if (hasAudio) {
+        result = await handleVoiceNote({
+          channel: 'sms',
+          senderKey: inbound.sender,
+          inbound,
+        });
+      } else {
+        result = brain.respond(inbound.sender, inbound.text, { photos: inbound.photos || [] });
+      }
     } catch (error) {
       events.delete(eventId);
       throw error;
@@ -364,8 +546,8 @@ export function createRequestHandler({
       at: nowIso(),
       channel: 'sms',
       sender: inbound.sender,
-      input: turnInputFor(inbound.text, inbound.photos),
-      reply: result.reply,
+      input: hasAudio ? VOICE_TURN_INPUT : turnInputFor(inbound.text, inbound.photos),
+      reply: result.turnReply || result.reply,
       intent: result.intent,
       ticketId: result.ticketId,
     });
@@ -452,7 +634,8 @@ export function createRequestHandler({
     if (inbound.isFromMe) return sendJson(res, 200, { received: true, ignored: 'own_message' });
     if (!inbound.customer) return sendJson(res, 400, { error: 'invalid_payload' });
     const hasPhotos = Array.isArray(inbound.photos) && inbound.photos.length > 0;
-    if ((!inbound.text || !inbound.text.trim()) && !hasPhotos) {
+    const hasAudio = Array.isArray(inbound.audio) && inbound.audio.length > 0;
+    if ((!inbound.text || !inbound.text.trim()) && !hasPhotos && !hasAudio) {
       return sendJson(res, 200, { received: true, ignored: 'non_text_message' });
     }
     const senderKey = whatsappSenderKey(inbound.customer, inbound.customerKind);
@@ -464,7 +647,15 @@ export function createRequestHandler({
     const beforeWorkspace = exportWorkspace(senderKey);
     let result;
     try {
-      result = brain.respond(senderKey, inbound.text, { photos: inbound.photos || [] });
+      if (hasAudio) {
+        result = await handleVoiceNote({
+          channel: 'whatsapp',
+          senderKey,
+          inbound,
+        });
+      } else {
+        result = brain.respond(senderKey, inbound.text, { photos: inbound.photos || [] });
+      }
     } catch (error) {
       whatsappEvents.delete(eventId);
       throw error;
@@ -475,8 +666,8 @@ export function createRequestHandler({
       at: nowIso(),
       channel: 'whatsapp',
       sender: senderKey,
-      input: turnInputFor(inbound.text, inbound.photos),
-      reply: result.reply,
+      input: hasAudio ? VOICE_TURN_INPUT : turnInputFor(inbound.text, inbound.photos),
+      reply: result.turnReply || result.reply,
       intent: result.intent,
       ticketId: result.ticketId,
     });
@@ -632,6 +823,9 @@ export function createRequestHandler({
           brain: 'deterministic',
           time: nowIso(),
           persistence: persistenceStatus(),
+          transcription: {
+            configured: transcriptionConfigured,
+          },
           integrations: {
             linqWebhookSecretConfigured: Boolean(webhookSecret),
             linqApiTokenConfigured: linqConfigured,
