@@ -184,6 +184,12 @@ test('WhatsApp message.received extraction handles fresh snapshots, outbound, us
   assert.equal(extractWhatsappMessageReceived(mediaOnly).text, '');
   assert.equal(extractWhatsappMessageReceived(buildWhatsappWebhookEvent({ text: '   ' })).text, '   ');
 
+  const unsupportedAudio = extractWhatsappMessageReceived(buildWhatsappWebhookEvent({
+    parts: [{ type: 'unsupported', kind: 'audio', raw: { type: 'audio' } }],
+  }));
+  assert.equal(unsupportedAudio.text, '');
+  assert.equal(unsupportedAudio.audio, undefined);
+
   assert.equal(extractWhatsappMessageReceived(buildWhatsappWebhookEvent({ type: 'message.delivered' })), null);
   assert.equal(extractWhatsappMessageReceived({ type: 'message.received', data: null }), null);
   assert.equal(extractWhatsappMessageReceived({ type: 'message.received', data: {} }), null);

@@ -2,7 +2,7 @@
 
 Text-to-job workbench for service shops (mechanics, electricians, plumbers). Shop owners run jobs over iMessage, RCS, or SMS - plus a WhatsApp sandbox channel sharing the same brain and state - with no app and no login. FixFlow AI replies in the same thread, typically in seconds, and never invents a confirmation or a payment.
 
-Built for the Linq **Merry Shipmas** track. Deterministic brain, zero runtime dependencies, and a Render Free web service Blueprint for public deployment. **v2** adds per-sender currency detection/overrides and the WhatsApp sandbox channel. **v3** adds durable persistence via Supabase Free Postgres (with honest memory fallback) and deterministic plain-English intake alongside the existing commands, without changing the live iMessage/SMS/RCS flow. **v4** adds metadata-only image intake on iMessage/SMS/RCS and WhatsApp: photo count + attachment reference on jobs, pending-photo attach for an image sent alone, `Photos: n` on `STATUS`/`LIST`/`DONE`, and an optional mock photo count in the web tester. No media URLs are stored or exposed, and no diagnosis is made from photos. **v5** adds voice-note intake on WhatsApp and iMessage/SMS/RCS: Groq Whisper transcription (`whisper-large-v3-turbo`, zero dependencies) into a preview that changes nothing until you reply `YES` (`NO` cancels; 10-minute expiry; a new voice note replaces the previous preview). Audio bytes, media URLs, and transcripts are never stored in workspaces/turns; `/api/turns` records `[voice note]` only. **v6** adds location sharing: WhatsApp inbound `location` pin parts (`{type:"location", latitude, longitude, name?, address?}` with latitude -90..90 and longitude -180..180 validation) attach to the sender's latest open job, or wait as `pendingLocation` for that sender's next job; iMessage/SMS text fallback `LOCATION FF-001 <address/maps link>`; private `STATUS` location lines; and an optional outbound WhatsApp `location_request` prompt after a clean job reply only. Location is a one-time pin, not live tracking. Coordinates, address, and maps link are stored only in the job/pending workspace (Supabase workspace JSONB) and never in `/api/turns`, logs, or the public page; location turns record `location shared` only. Public page footer reads `local v6`.
+Built for the Linq **Merry Shipmas** track. Deterministic brain, zero runtime dependencies, and a Render Free web service Blueprint for public deployment. **v2** adds per-sender currency detection/overrides and the WhatsApp sandbox channel. **v3** adds durable persistence via Supabase Free Postgres (with honest memory fallback) and deterministic plain-English intake alongside the existing commands, without changing the live iMessage/SMS/RCS flow. **v4** adds metadata-only image intake on iMessage/SMS/RCS and WhatsApp: photo count + attachment reference on jobs, pending-photo attach for an image sent alone, `Photos: n` on `STATUS`/`LIST`/`DONE`, and an optional mock photo count in the web tester. No media URLs are stored or exposed, and no diagnosis is made from photos. **v6** adds location sharing: WhatsApp inbound `location` pin parts (`{type:"location", latitude, longitude, name?, address?}` with latitude -90..90 and longitude -180..180 validation) attach to the sender's latest open job, or wait as `pendingLocation` for that sender's next job; iMessage/SMS text fallback `LOCATION FF-001 <address/maps link>`; private `STATUS` location lines; and an optional outbound WhatsApp `location_request` prompt after a clean job reply only. Location is a one-time pin, not live tracking. Coordinates, address, and maps link are stored only in the job/pending workspace (Supabase workspace JSONB) and never in `/api/turns`, logs, or the public page; location turns record `location shared` only. Public page footer reads `local v6`.
 
 ## Run locally
 
@@ -22,8 +22,8 @@ Copy `.env.example` to `.env` and fill in your own values when you have a Linq s
 ## What works without any Linq credentials
 
 - `GET /` - public companion page, zero login wall, SMS START button above the fold (placeholder until `LINQ_SMS_NUMBER` is set), and a web tester with an NGN-default currency selector plus an optional mock photo count (no upload).
-- `GET /api/health` - 200 JSON with integration flags, a top-level `transcription: { configured }` boolean, plus a safe `persistence` status object (no secrets, no phone numbers).
-- `GET /api/turns` - last 5 turns with phone numbers and emails redacted; voice-note turns store input `[voice note]` only (no transcript, URL, or key); location turns store input `location shared` only (no coordinates, address, or maps link).
+- `GET /api/health` - 200 JSON with integration flags plus a safe `persistence` status object (no secrets, no phone numbers).
+- `GET /api/turns` - last 5 turns with phone numbers and emails redacted; location turns store input `location shared` only (no coordinates, address, or maps link).
 - `POST /api/brain` - web tester that runs the exact same deterministic brain as SMS and WhatsApp.
 - `npm test` - offline test suite (82 tests) with fake Linq/WhatsApp transports and signed webhook fixtures, including v6 location coverage.
 
@@ -116,32 +116,10 @@ How it behaves:
 - **`STATUS`, `LIST`, and `DONE`** always show `Photos: n` (0 when none), adding `(u unavailable)` when one or more photos are unavailable, including completion reports for already-`DONE` jobs.
 - **No media URLs, no download:** inbound `url` values (iMessage CDN URLs and WhatsApp Bearer-authenticated attachment URLs) are dropped during extraction and never stored in workspaces or turns, returned by `/api/turns` or `STATUS`, put in replies, or logged. The webhook never downloads the image. For WhatsApp, `filename`, `mime_type`, `byte_size`, and `unavailable_reason` are not stored. Photo bytes are never uploaded or stored; replies remain text-only (except the optional v6 WhatsApp `location_request` prompt; no photo is ever sent).
 - **No diagnosis:** FixFlow does not interpret image content and never claims a diagnosis from a photo. The clarification reply says so explicitly.
-- **Non-image media:** WhatsApp documents, video, stickers, and unknown legacy part shapes are still ignored with `200 {"received":true,"ignored":"non_text_message"}` unless they also carry usable text. Audio is handled by the v5 voice-note intake above and incoming location pins by the v6 location sharing section below. iMessage non-image/non-audio media is ignored.
-- **Delayed webhook delivery:** Linq may hold a WhatsApp `message.received` event for up to 10 minutes while capturing the attachment, so it can arrive after later messages. FixFlow does not discard it as stale; it processes it normally (photo or voice note) and keeps existing event-id dedupe.
+- **Non-image media:** WhatsApp documents, video, stickers, unsupported audio placeholders, and unknown legacy part shapes are still ignored with `200 {"received":true,"ignored":"non_text_message"}` unless they also carry usable text. Incoming location pins are handled by the v6 location sharing section below. iMessage non-image media is ignored.
+- **Delayed webhook delivery:** Linq may hold a WhatsApp `message.received` event for up to 10 minutes while capturing the attachment, so it can arrive after later messages. FixFlow does not discard it as stale; it processes it normally (photo) and keeps existing event-id dedupe.
 - **Web tester mock:** `POST /api/brain` accepts an optional integer `photos` from `0` to `4` (default `0`). It creates metadata-only mock photos (`{ id, filename, mime_type }`) so a browser can exercise image + caption or image-only clarify without uploading anything. Invalid values return `400 {"error":"invalid_photos"}`. Image-only web turns record the safe input marker `[photo]` (or `[n photos]`).
 - **Persistence:** `jobs[].photos` and `pendingPhotos` live in the existing Supabase workspace JSONB row, so no schema change is needed.
-
-## Voice-note intake (v5)
-
-Voice notes go through a transcribe -> preview -> confirm flow. Nothing in jobs, ticket numbering, quotes, payments, photos, or currency changes before `YES`.
-
-| Channel | Recognized audio shape | Stored metadata (Supabase workspace / job only) |
-| --- | --- | --- |
-| WhatsApp sandbox | A `parts[]` entry with exact `type: "media"` and `kind: "audio"` (documented `availability`, `media_id`, `url`, etc.) | `{ "kind": "audio", "media_id": <id>, "availability": <availability>, "receivedAt": <ISO> }` only |
-| iMessage/SMS/RCS | A `parts[]` media entry whose `mime_type` starts with `audio/` or whose `filename` ends in `.m4a` (both `data.parts` and legacy `data.message.parts`) | `{ "id": <id>, "filename": <filename>, "mime_type": <mime_type> }` only |
-
-How it behaves:
-
-- **Transcription:** server-side `POST https://api.groq.com/openai/v1/audio/transcriptions` with `Authorization: Bearer <GROQ_API_KEY>` (env only, never sent to the browser), multipart fields `model=whisper-large-v3-turbo`, `temperature=0`, `language=<GROQ_LANGUAGE>` (default `en`), and a prompt seeded with Nigerian English mechanic-workshop terms (job names, car models, brake pads, gearbox, alternator, radiator, shock absorber, naira amounts). Zero runtime dependencies: built-in `fetch`, `FormData`, and `Blob`.
-- **Strict limits:** 20-second timeout per download/transcription and a 10 MB audio cap (checked before upload and while downloading). Redirects are rejected (`redirect: "error"`), and downloads are allowed only from trusted HTTPS origins: `https://whatsapp.messages.api.linqapp.com` for WhatsApp (with `Authorization: Bearer <LINQ_WHATSAPP_API_KEY>`) and `https://cdn.linqapp.com` / `https://api.linqapp.com` for iMessage/SMS (no API key). Audio `url` values are transient only: never logged, stored, persisted, returned, or serialized into extracted metadata.
-- **Honest failure, never a fake transcript:** missing `GROQ_API_KEY`, HTTP 429/rate limit, network error, 20-second timeout, empty audio/transcript, unavailable WhatsApp audio, untrusted origin, rejected redirect, or oversized audio reply honestly that transcription failed/unavailable, ask the shop to type the job details, and create no job or pending preview. The reply never includes the key, URL, or upstream error body.
-- **Preview before save:** a successful transcript runs through the exact existing deterministic command/natural-language intake on a cloned workspace to produce a preview (transcript, planned job/quote/done/paid change, or guard warning). The sender's pending preview is stored per sender (`pendingVoice`) with a 10-minute expiry and persisted in Supabase workspace JSONB.
-- **`YES` / `NO`:** `YES` applies the pending transcript through the real brain path, so all existing guards still hold (`DONE` before quote, `PAID` before `DONE`, quote locked after `DONE`/`PAID`, duplicate/ambiguous customer checks). `NO` cancels and clears nothing else. An expired `YES` is rejected, the pending preview is cleared, and the reply asks for the voice note to be resent or the details typed. A new successful voice note replaces the previous pending preview. `YES`/`NO` with no pending preview fall through to normal input handling.
-- **Unparseable transcript:** the reply shows the transcript and asks who the customer is and what the issue is; no job is created, no pending preview is stored, and the previous pending preview is cleared. No customer, amount, diagnosis, or urgency is invented beyond the existing deterministic default-urgency rule.
-- **Voice metadata on jobs:** only applied (mutating) voice actions attach safe voice metadata (`voiceNotes`, capped at 10) to the job; guard refusals and unparseable notes attach nothing. Transcripts are never stored on jobs, and audio bytes are never stored anywhere.
-- **Privacy:** `/api/turns` records voice turns with input `[voice note]` and a safe summary reply, never the transcript, audio URL, media bytes, or API key. `STATUS`, `LIST`, and `DONE` show no transcript/URL/key. Before `YES`, `pendingVoice` in that sender's persisted workspace holds the transcript plus safe metadata (cleared on `YES`, `NO`, expiry, or replacement); after `YES` the transcript is gone.
-- **Dedupe and late webhooks:** voice events reuse existing event-id dedupe (`processing -> pending_send -> done`) and retry behavior, so a retry never re-downloads, re-transcribes, or creates a second job. A late-delivered WhatsApp webhook (for example after a long attachment capture) is processed normally, not discarded as stale.
-- **Health/config:** `GET /api/health` exposes only `"transcription": { "configured": true|false }`; existing `integrations` keys are unchanged. Startup logs say only whether Groq transcription is configured and its language.
 
 ## Location sharing (v6)
 
@@ -156,7 +134,7 @@ How it behaves:
 
 - **Validation:** latitude must be a finite number from -90 to 90 and longitude from -180 to 180; both are required and never defaulted. A missing, non-number, out-of-range, or non-finite coordinate returns `intent: "location_invalid"` with an honest reply (`Nothing was saved.`), creates no workspace, and changes no job or pending location. Optional `name`/`address` are cleaned of control characters, whitespace-collapsed, and capped at 1000 chars.
 - **Attach to latest open job:** a valid WhatsApp pin attaches to that sender's newest non-`PAID` job and replies `Location saved for FF-xxx.` plus `This is a one-time pin, not live tracking.` The reply names only the ticket id; it never echoes coordinates or address. A newer pin or `LOCATION` command replaces that job's saved location.
-- **No open job -> pending:** if the sender has no open job (no jobs or all `PAID`), the pin is stored per sender in `pendingLocation` and replies `Location saved for your next job.` with the one-time-pin note. The next job created by that same sender (`JOB:`, natural language, or voice preview `YES`) receives the pending location and clears `pendingLocation`. Other senders are unaffected.
+- **No open job -> pending:** if the sender has no open job (no jobs or all `PAID`), the pin is stored per sender in `pendingLocation` and replies `Location saved for your next job.` with the one-time-pin note. The next job created by that same sender (`JOB:` or natural language) receives the pending location and clears `pendingLocation`. Other senders are unaffected.
 - **Text fallback:** `LOCATION FF-001 <address/maps link>` works on iMessage/SMS/RCS and WhatsApp text. It validates the ticket (`ticket_format_error` / `ticket_not_found`), refuses `PAID` tickets with `intent: "location_locked"` (`can't be changed. Nothing was saved.`), rejects blank/over-1000-char input and URLs with credentials or non-http(s) schemes, and accepts a plain address, a maps link, or both. Location command turns log input `location shared` only.
 - **Private `STATUS`:** when a job has a location, the private `STATUS` reply adds `Location name: ...`, `Location address: ...`, `Location pin: lat, lng` (when shared as a pin), and `Maps link: ...` (the provided maps link, a pin link `https://maps.google.com/?q=lat,lng`, or a search link from the address). The turn log stores only the safe summary `Status sent for FF-001. Location details are hidden from the turn log.`
 - **Optional WhatsApp `location_request`:** after a successful WhatsApp job-creation reply only (and only when the new job has no attached pending location), FixFlow best-effort sends one documented outbound part `{"parts":[{"type":"location_request","body":"..."}]}` to `POST {base}/chats/{chat_id}/messages` with the same auth and a separate `Idempotency-Key: fixflow-wa-<event_id>-location`. The prompt says the pin is one-time, not live tracking. If the text reply fails, the request is not sent; a retry first resends the reply (same key) and then sends the request. A failed `location_request` is logged with status only (never content) and never fails the job webhook. Transports without `sendLocationRequest`, non-job intents, and jobs with a pending location skip the request. The docs shape is clean and covered offline; live delivery has not been verified.
@@ -166,7 +144,7 @@ How it behaves:
 
 Render's Free web service has an ephemeral filesystem (no persistent disk on the Free plan), so a local file or SQLite database would not survive restarts or redeploys. v3 therefore uses **Supabase Free Postgres** through its PostgREST REST API with Node's built-in `fetch` - still zero runtime dependencies and no credit card.
 
-What is durable: per-sender workspaces (jobs, ticket numbering, currency override, structured history, job photo/voice metadata, job location, pending photo metadata, pending voice previews, and pending location) and the last turns feed. Webhook dedupe state remains in memory (see limitations).
+What is durable: per-sender workspaces (jobs, ticket numbering, currency override, structured history, job photo metadata, job location, pending photo metadata, and pending location) and the last turns feed. Webhook dedupe state remains in memory (see limitations).
 
 Storage choice and limits (verify current numbers on Supabase's pricing page; free-tier terms can change):
 
@@ -242,9 +220,6 @@ Writes happen before the Linq reply is sent so a crash after replying does not l
     "durable": false,
     "status": "not_configured"
   },
-  "transcription": {
-    "configured": false
-  },
   "integrations": {
     "linqWebhookSecretConfigured": false,
     "linqApiTokenConfigured": false,
@@ -256,7 +231,7 @@ Writes happen before the Linq reply is sent so a crash after replying does not l
 
 ### `GET /api/turns`
 
-Returns `{ "turns": [...], "count": n, "limit": 5 }`. Only the latest 5 turns. Every string is passed through phone/email redaction at insert time and again on read (`[redacted-phone]`, `[redacted-email]`). Media and location input markers are safe summaries: `[photo]`, `[n photos]`, `[voice note]`, and `location shared`; location values never appear in turns, and a `STATUS` turn for a job with a saved location stores a safe summary reply instead of the private location lines.
+Returns `{ "turns": [...], "count": n, "limit": 5 }`. Only the latest 5 turns. Every string is passed through phone/email redaction at insert time and again on read (`[redacted-phone]`, `[redacted-email]`). Media and location input markers are safe summaries: `[photo]`, `[n photos]`, and `location shared`; location values never appear in turns, and a `STATUS` turn for a job with a saved location stores a safe summary reply instead of the private location lines.
 
 ### `POST /api/brain`
 
@@ -302,7 +277,7 @@ Both documented `message.received` shapes are extracted (see `src/linq.js`):
 - `2026-02-03`: `data.chat.id`, `data.chat.is_group`, `data.chat.owner_handle.handle`, `data.id`, `data.direction`, `data.sender_handle.handle`, `data.sender_handle.is_me`, `data.parts`, `data.service`
 - `2025-01-01` (used by `linq-team/ai-agent-example`): `data.chat_id`, `data.is_group`, `data.from`, `data.from_handle.is_me`, `data.is_from_me`, `data.message.id`, `data.message.parts`, `data.recipient_phone`, `data.recipient_handle.handle`
 
-Only `text` parts and documented image/audio `media` metadata are read (photo and audio metadata never include `url`; audio `url` exists only as a transient, non-serialized download source); other media is ignored.
+Only `text` parts and documented image `media` metadata are used in the live flow; other media is ignored.
 
 ### `POST /webhook/whatsapp`
 
@@ -310,7 +285,7 @@ The WhatsApp sandbox channel reuses the same deterministic brain, state machine,
 
 - Signature: same Standard Webhooks rules as `/webhook` (`webhook-id`, `webhook-timestamp`, `webhook-signature`, `whsec_...` secret from `LINQ_WHATSAPP_WEBHOOK_SECRET`, 300-second guard).
 - Event envelope read: `{id, type, timestamp, data}` where `type` must be `message.received`.
-- Inbound fields read: `data.chat_id`, `data.customer`, `data.customer_kind`, and the fresh `data.message` snapshot (`id`, `direction`, `parts`, `from`). Text parts use `{type:"text", body:"..."}`. A documented image is one part `{type:"media", kind:"image", caption, media_id, url, availability}`: `caption` is treated as natural-language job text, only `media_id`, `kind`, `caption`, `availability`, and server receive time are stored, `url` is dropped, and non-`available` states still create jobs from the caption with the photo marked unavailable. An audio part is `{type:"media", kind:"audio", media_id, url, availability}`: only `kind`, `media_id`, `availability`, and receive time are stored in safe metadata; the transient `url` is used once for a trusted-origin Bearer-authenticated download and never stored, logged, or returned. A v6 location pin part is `{type:"location", latitude, longitude, name?, address?}`: valid coordinates attach to the sender's latest open job or wait as pending for the next job, invalid pins are rejected with nothing saved, and location turn input stores `location shared` only. Only documented `type:"media"` image/audio shapes (not arbitrary `type:"image"` or `type:"audio"` shapes) are recognized.
+- Inbound fields read: `data.chat_id`, `data.customer`, `data.customer_kind`, and the fresh `data.message` snapshot (`id`, `direction`, `parts`, `from`). Text parts use `{type:"text", body:"..."}`. A documented image is one part `{type:"media", kind:"image", caption, media_id, url, availability}`: `caption` is treated as natural-language job text, only `media_id`, `kind`, `caption`, `availability`, and server receive time are stored, `url` is dropped, and non-`available` states still create jobs from the caption with the photo marked unavailable. An audio part is not usable from the WhatsApp sandbox because inbound audio arrives as an `unsupported` placeholder with no downloadable media, so it is ignored. A v6 location pin part is `{type:"location", latitude, longitude, name?, address?}`: valid coordinates attach to the sender's latest open job or wait as pending for the next job, invalid pins are rejected with nothing saved, and location turn input stores `location shared` only. Only documented `type:"media"` image shapes (not arbitrary `type:"image"` shapes) are recognized.
 - Outbound replies: `POST {base}/chats/{chat_id}/messages` with `Authorization: Bearer <LINQ_WHATSAPP_API_KEY>`, `Content-Type: application/json`, optional `Idempotency-Key`, and body `{"parts":[{"type":"text","body":"..."}]}`. Default base is `https://whatsapp.messages.api.linqapp.com/v1`; successful `202` JSON is returned as-is. The only other outbound part is the optional v6 `{"parts":[{"type":"location_request","body":"..."}]}` prompt sent best-effort after a clean job-creation reply, with `Idempotency-Key: fixflow-wa-<event_id>-location`.
 
 | Condition | Status | Body |
@@ -320,7 +295,7 @@ The WhatsApp sandbox channel reuses the same deterministic brain, state machine,
 | Invalid JSON / payload | 400 | `{"error":"invalid_payload"}` |
 | Non-`message.received` event | 200 | `{"received":true,"ignored":"unsupported_event"}` |
 | Outbound (`direction: "outbound"`) message | 200 | `{"received":true,"ignored":"own_message"}` |
-| Missing/blank text and no usable image, audio, or location part (documents, video, stickers, unknown part shapes) | 200 | `{"received":true,"ignored":"non_text_message"}` |
+| Missing/blank text and no usable image or location part (documents, video, stickers, unsupported audio placeholders, unknown part shapes) | 200 | `{"received":true,"ignored":"non_text_message"}` |
 | WhatsApp API key missing | 503 | `{"error":"whatsapp_not_configured"}` |
 | Processed and reply sent | 200 | `{"received":true,"duplicate":false,"intent":"..."}` |
 | Duplicate `id` already handled | 200 | `{"received":true,"duplicate":true}` |
@@ -367,7 +342,7 @@ None of the WhatsApp code has been exercised against a live Linq sandbox in this
 - With a valid E.164 `LINQ_SMS_NUMBER`: the hero CTA is `<a id="text-start" href="sms:+1...?&body=START" data-sms-state="live">` and the top badge reads `TEXT-TO-JOB LIVE`.
 - Without one: the CTA has `data-sms-state="pending"`, `aria-disabled="true"`, `href="#sandbox-pending"`, the label `SMS START button pending`, and a visible note that the sandbox number is pending. It never pretends to be a live SMS link.
 - The web tester uses `textContent` only, persists a random `shop-xxxx` client ID in `localStorage`, and calls `POST /api/brain`. It accepts commands and plain English, with example chips for both. Its currency selector defaults to `NGN`, persists the chosen currency locally, sends `currency` with each message, and resets to `NGN` on **New demo shop**. The optional **Mock photos** selector (0, 1, or 2) sends a `photos` count with the next message only, resets to 0 after a successful reply, and lets you test image + caption or image-only clarify without any upload.
-- The hero phone visual and command table show both plain-English and command examples plus currency examples (`₦250.00`, `$250.00`, `£250.00`, `GHS 250.00`, `KES 250.00`, `ZAR 250.00`), the `CURRENCY NGN` override row, photo-intake rows, voice-note preview/YES/NO rows and limits, v6 location rows (`LOCATION FF-001 12 Main St, Ikeja`, WhatsApp location pin behavior, one-time pin not live tracking, private `STATUS`, and `location shared` turns privacy), and `Photos: n` output on `STATUS`/`LIST`/`DONE`. The page copy explains durable Supabase persistence, metadata-only photo storage, voice-note confirm-before-save limits, one-time location limits/privacy, and the honest in-memory fallback. The footer reads `local v6`.
+- The hero phone visual and command table show both plain-English and command examples plus currency examples (`₦250.00`, `$250.00`, `£250.00`, `GHS 250.00`, `KES 250.00`, `ZAR 250.00`), the `CURRENCY NGN` override row, photo-intake rows, v6 location rows (`LOCATION FF-001 12 Main St, Ikeja`, WhatsApp location pin behavior, one-time pin not live tracking, private `STATUS`, and `location shared` turns privacy), and `Photos: n` output on `STATUS`/`LIST`/`DONE`. The page copy explains durable Supabase persistence, metadata-only photo storage, one-time location limits/privacy, and the honest in-memory fallback. The footer reads `local v6`.
 
 ## Environment variables
 
@@ -382,13 +357,13 @@ None of the WhatsApp code has been exercised against a live Linq sandbox in this
 | `LINQ_WHATSAPP_API_KEY` | WhatsApp sandbox API key (`sk_sbx_...`). Leave blank until you link the sandbox |
 | `LINQ_WHATSAPP_WEBHOOK_SECRET` | `whsec_...` signing secret returned when the WhatsApp webhook endpoint is created |
 | `LINQ_WHATSAPP_API_BASE_URL` | Optional override; defaults to `https://whatsapp.messages.api.linqapp.com/v1` |
-| `GROQ_API_KEY` | Optional Groq API key for voice-note transcription (server-side only; never sent to the browser). Leave blank to answer voice notes honestly with "please type it" and create no job |
-| `GROQ_LANGUAGE` | Optional language hint for Groq Whisper (default `en`). The prompt handles Nigerian English mechanic-workshop terms |
+| `GROQ_API_KEY` | Reserved for the dormant voice pipeline; not used for live voice intake. Leave blank |
+| `GROQ_LANGUAGE` | Reserved language hint for the dormant voice pipeline (default `en`); not used live |
 | `SUPABASE_URL` | Optional Supabase project URL (`https://<project-ref>.supabase.co`, no `/rest/v1`). Leave blank to run in memory only |
 | `SUPABASE_SECRET_KEY` | Recommended Supabase secret key (`sb_secret_...`), server-side only. Sent on the `apikey` header. Leave blank to run in memory only |
 | `SUPABASE_SERVICE_ROLE_KEY` | Legacy alternative to `SUPABASE_SECRET_KEY`: old `service_role` JWT key (`eyJ...`). If both are set, `SUPABASE_SECRET_KEY` wins |
 
-Secrets are read server-side only and are never rendered into HTML, API responses, or logs. The server logs only configuration booleans (including separate WhatsApp webhook/reply and Groq transcription booleans) and the persistence state/error code. `.env.example` contains blank placeholders only (`GROQ_API_KEY=`, `GROQ_LANGUAGE=en`); never commit `.env`.
+Secrets are read server-side only and are never rendered into HTML, API responses, or logs. The server logs only configuration booleans (including separate WhatsApp webhook/reply) and the persistence state/error code. `.env.example` contains blank placeholders only; never commit `.env`.
 
 ## Deploy to Render (free web service)
 
@@ -423,8 +398,8 @@ Free-tier caveats before using this for live SMS:
    - `LINQ_AGENT_BOT_NUMBERS` - optional; enter the same E.164 number as `LINQ_SMS_NUMBER` to accept events only for that line (or a comma-separated list). You can also leave it out and add it later under **Environment**.
    - `LINQ_WHATSAPP_API_KEY` - optional; your WhatsApp sandbox `sk_sbx_...` key. Leave blank until the sandbox is linked.
    - `LINQ_WHATSAPP_WEBHOOK_SECRET` - optional; the `whsec_...` secret returned when you create the WhatsApp webhook endpoint. Leave blank until then.
-   - `GROQ_API_KEY` - optional; Groq API key for voice-note transcription. Leave blank to answer voice notes honestly with "please type it" and create no job.
-   - `GROQ_LANGUAGE` - optional; language hint for Groq Whisper (default `en`).
+   - `GROQ_API_KEY` - optional, reserved for the dormant voice pipeline; leave blank.
+   - `GROQ_LANGUAGE` - optional, reserved for the dormant voice pipeline; leave blank.
    - `SUPABASE_URL` - optional; your Supabase project URL after creating the free project and two tables (see Persistence above). Leave blank to run in memory only.
    - `SUPABASE_SECRET_KEY` - optional; the Supabase secret key (`sb_secret_...`). Legacy `SUPABASE_SERVICE_ROLE_KEY` is also accepted if added manually in Render **Environment**. Leave blank to run in memory only.
    - Do not add `PORT`; Render injects it.
@@ -433,7 +408,7 @@ Free-tier caveats before using this for live SMS:
 7. In Linq, create or update the iMessage/SMS/RCS webhook subscription with `target_url` `https://<your-service-host>/webhook?version=2026-02-03` and event `message.received`. Put the returned signing secret into `LINQ_WEBHOOK_SECRET` via Render Dashboard -> your service -> **Environment** -> edit/save, then let Render deploy the change.
 8. For WhatsApp, open `https://zero.linqapp.com/sandbox/whatsapp`, turn the sandbox on, create the link/QR, scan it with WhatsApp, and send the prefilled `START <code>` message unchanged. Copy the `sk_sbx_...` API key into `LINQ_WHATSAPP_API_KEY` in Render **Environment**. Create the WhatsApp webhook endpoint (see the WhatsApp dashboard instructions or `POST https://whatsapp.messages.api.linqapp.com/v1/webhook_endpoints` with `{"url":"https://<your-service-host>/webhook/whatsapp"}`), copy the returned `whsec_...` secret into `LINQ_WHATSAPP_WEBHOOK_SECRET`, and let Render redeploy.
 9. For durable persistence, create a free Supabase project (no card), run the schema SQL from the Persistence section in the SQL editor, and set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in Render **Environment**. Then `/api/health` should show `"persistence":{"backend":"supabase","durable":true,"status":"connected"}` and jobs should survive a manual redeploy/restart.
-10. From a phone, text `START` to the Linq iMessage/SMS/RCS sandbox number (or the WhatsApp sandbox after linking), then run `JOB: ...` or plain English (`Mrs Ada brought Camry, brake pads noisy, urgent`, `quote 45000 for Mrs Ada`, `Mrs Ada job done`, `Mrs Ada paid`); check `/api/turns` and the public page. Amounts follow the sender's country prefix unless `CURRENCY <CODE>` overrides them. For voice notes, set `GROQ_API_KEY` (optional `GROQ_LANGUAGE`), send a WhatsApp audio note or iMessage/SMS `audio/*`/`.m4a` attachment, check the preview, then reply `YES` to save or `NO` to cancel. For location, send a WhatsApp location pin to a sender with an open job (and with none, then create one) or text `LOCATION FF-001 <address or maps link>` from iMessage/SMS, run `STATUS FF-001` privately, and confirm `/api/turns` shows `location shared` only and no coordinates/address/maps link; also check whether the optional WhatsApp `location_request` prompt is accepted by the sandbox.
+10. From a phone, text `START` to the Linq iMessage/SMS/RCS sandbox number (or the WhatsApp sandbox after linking), then run `JOB: ...` or plain English (`Mrs Ada brought Camry, brake pads noisy, urgent`, `quote 45000 for Mrs Ada`, `Mrs Ada job done`, `Mrs Ada paid`); check `/api/turns` and the public page. Amounts follow the sender's country prefix unless `CURRENCY <CODE>` overrides them. For location, send a WhatsApp location pin to a sender with an open job (and with none, then create one) or text `LOCATION FF-001 <address or maps link>` from iMessage/SMS, run `STATUS FF-001` privately, and confirm `/api/turns` shows `location shared` only and no coordinates/address/maps link; also check whether the optional WhatsApp `location_request` prompt is accepted by the sandbox.
 
 `sync: false` values are prompted for only on initial Blueprint creation; later Blueprint syncs ignore them, so rotate secrets in the service's **Environment** tab. They are not added to preview environments. To skip the Blueprint, create a service with **New > Web Service**, set Build Command `npm install --no-audit --no-fund`, Start Command `npm start`, health check path `/api/health`, and the same environment variables (still without setting `PORT`).
 
@@ -441,9 +416,8 @@ Free-tier caveats before using this for live SMS:
 
 - No raw phone numbers in logs: turn logs redact phone/email at insert and on read; webhook handlers log only status-only/redacted errors. A failed optional WhatsApp `location_request` logs only `[fixflow] WhatsApp location request failed: status <code>`, never the part body or upstream message.
 - No raw request bodies or headers are logged.
-- Inbound media `url` values (Linq CDN or authenticated WhatsApp attachment URLs) are dropped during extraction and never stored in workspaces or turns, returned by APIs, or logged. For voice notes the URL exists only as a transient non-serialized download source within the request; only safe photo/voice metadata is persisted. Image-only turns use the marker `[photo]`; voice-note turns store input `[voice note]` and a safe summary reply, never the transcript, audio bytes, URL, or key.
+- Inbound media `url` values (Linq CDN or authenticated WhatsApp attachment URLs) are dropped during extraction and never stored in workspaces or turns, returned by APIs, or logged. Only safe photo metadata is persisted; image-only turns use the marker `[photo]`.
 - **Location privacy (v6):** coordinates, address, and maps link are stored only in that sender's workspace job (`job.location`) or pending slot (`pendingLocation`), persisted in the Supabase workspace row only. They never go into `/api/turns`, the turn log, logs, `/api/brain` turns, or the public page. WhatsApp pin and `LOCATION` command turns use input `location shared`; invalid-pin replies do not echo supplied values; `STATUS` for a job with a location stores only the safe summary turn reply. The optional outbound `location_request` prompt contains generic text only.
-- Audio bytes are streamed/held in memory only for the transcription request and are never written to workspaces, Supabase, turns, logs, or replies.
 - `GET /api/turns` redacts phone numbers (international `+...` and US-style local formats) and emails.
 - Webhook requests are rejected unless the Standard Webhooks signature verifies and the timestamp is within 300 seconds. The same applies to `/webhook/whatsapp` with its own secret.
 - The public web tester cannot address SMS tenants because its sender is prefixed with `web:`.
@@ -451,9 +425,9 @@ Free-tier caveats before using this for live SMS:
 ## Known limitations (v6)
 
 - **Location is one-time, not live tracking.** A WhatsApp pin or `LOCATION` text stores one location point/address on the latest open job (or pending for the next job); newer locations overwrite it, there is no continuous tracking, update history, geocoding verification, route/distance calculation, or reverse-geocoded name. Latitude/longitude must be numeric and in range (-90..90, -180..180); anything else is rejected with `location_invalid` and nothing saved. `pendingLocation` is per sender and has no expiry; a newer pin replaces it. Text fallback accepts a plain address or `http(s)` maps link up to 1000 chars and derives a Google Maps search link from an address, without checking that the address exists or is reachable. `PAID` tickets lock location changes. Location details appear in the private `STATUS` reply only, and `/api/turns` records `location shared` plus a safe summary; the optional WhatsApp `location_request` prompt is docs-shaped and offline-tested only, sent best-effort after a clean WhatsApp job-creation reply when no pending location is attached. Live WhatsApp pin delivery and `location_request` acceptance have not been verified.
-- **Voice notes need Groq and confirm-before-save.** Voice-note transcription calls Groq Whisper (`whisper-large-v3-turbo`) over the network; without `GROQ_API_KEY` or when Groq is rate-limited/unavailable/returns empty or invalid text, FixFlow says so honestly, asks the shop to type the details, and creates no job. Limits are 20 seconds and 10 MB per note. A preview is pending per sender for 10 minutes; `YES` applies the transcript through the existing deterministic parser/guards, so unusual wording may come back unparseable with the transcript shown and a request for customer + issue. Audio is transcribed, not interpreted for diagnosis; no customer, amount, or issue is invented. Audio bytes are never stored, media URLs are never stored/logged/returned, and `/api/turns` shows `[voice note]` only. The browser tester has no audio upload.
+- **Voice notes are dormant, not supported.** Linq's WhatsApp sandbox delivers inbound audio as an `unsupported` placeholder with only a kind and no downloadable media, so no audio can be downloaded or transcribed. The offline-tested voice pipeline stays in the repo dormant, is not advertised on the public page or in the `START` reply, and `GROQ_API_KEY`/`GROQ_LANGUAGE` are inert unless voice is explicitly enabled later.
 - **Photo metadata only.** FixFlow counts images and stores only the corrected safe metadata: WhatsApp `media_id`, `kind`, `caption`, `availability`, and server receive time; iMessage `id`, `filename`, `mime_type`. It does not download, store, or forward photo bytes, never stores media URLs, and does not analyze image content or make any diagnosis claim.
-- **Pending photos are simple and capped.** An image sent alone waits for the next job created by the same sender; pending photos are capped at 10 per sender, are not expired by age, and are attached only when a new job is actually created (failed validation keeps them pending). Unavailable photos are kept, marked unavailable, and counted honestly. Non-image/non-audio attachments (documents, video) are still ignored. A delayed WhatsApp webhook (up to 10 minutes while Linq captures media) is processed normally, not discarded as stale.
+- **Pending photos are simple and capped.** An image sent alone waits for the next job created by the same sender; pending photos are capped at 10 per sender, are not expired by age, and are attached only when a new job is actually created (failed validation keeps them pending). Unavailable photos are kept, marked unavailable, and counted honestly. Non-image attachments (documents, video, unsupported audio placeholders) are still ignored. A delayed WhatsApp webhook (up to 10 minutes while Linq captures media) is processed normally, not discarded as stale.
 
 - **Persistence needs Supabase.** Render Free has no persistent disk, so durable state relies on a Supabase Free project and its PostgREST API. If credentials are missing or the project is unreachable at startup, FixFlow falls back to memory only, disables writes, and reports `durable: false` on `/api/health`; a write failure after a connected start marks persistence `degraded` while still answering from memory.
 - **Webhook dedupe is in memory.** Dedupe maps for iMessage/SMS and WhatsApp are not persisted, so an event redelivered across a process restart could be processed again. Outbound Linq sends still carry the same deterministic idempotency key per event.
@@ -476,23 +450,23 @@ fixflow-ai/
 ├── .gitignore
 ├── README.md
 ├── public/
-│   ├── index.html      # companion page with SMS CTA tokens, currency examples, tester selectors, photo/voice/location copy, v6 footer
+│   ├── index.html      # companion page with SMS CTA tokens, currency examples, tester selectors, photo/location copy, v6 footer
 │   ├── styles.css
 │   ├── app.js          # web tester (same brain, no innerHTML, currency + mock photo count)
 │   └── favicon.svg
 ├── src/
 │   ├── index.js        # entry point: config, persistence init, server listen
-│   ├── app.js          # routes, CSP, SMS + WhatsApp webhook orchestration, voice pipeline, location handling/request, page render
-│   ├── brain.js        # deterministic command + natural-language state machine + photo metadata + voice preview/YES/NO + location attach/pending/STATUS
+│   ├── app.js          # routes, CSP, SMS + WhatsApp webhook orchestration, dormant voice pipeline, location handling/request, page render
+│   ├── brain.js        # deterministic command + natural-language state machine + photo metadata + dormant voice preview/YES/NO + location attach/pending/STATUS
 │   ├── natural.js      # deterministic plain-English parsing and customer matching
-│   ├── voice.js        # Groq Whisper client + trusted-origin audio download + safe voice metadata
+│   ├── voice.js        # dormant Groq Whisper client + trusted-origin audio download + safe voice metadata
 │   ├── location.js     # v6 location validation/sanitizers, pin/text parsing, maps links, STATUS lines
 │   ├── store.js        # Supabase PostgREST persistence adapter
 │   ├── persistence.js  # startup hydration, write-through, honest fallback status
 │   ├── currency.js     # country-prefix currency detection and formatting
 │   ├── webhook.js      # Standard Webhooks HMAC verification + replay guard
-│   ├── linq.js         # Linq iMessage/SMS/RCS client + inbound payload/text/image/audio metadata extraction
-│   ├── whatsapp.js     # WhatsApp sandbox v1 client + inbound payload/text/image/audio/location metadata extraction + location_request
+│   ├── linq.js         # Linq iMessage/SMS/RCS client + inbound payload/text/image metadata extraction (dormant audio parser retained)
+│   ├── whatsapp.js     # WhatsApp sandbox v1 client + inbound payload/text/image/location metadata extraction (dormant audio parser retained) + location_request
 │   ├── config.js       # env parsing (no secrets logged)
 │   ├── redact.js       # phone/email redaction
 │   └── turns.js        # last-5 turn log (redacted at insert, restorable)
@@ -507,7 +481,7 @@ fixflow-ai/
     ├── whatsapp.test.js
     ├── http.test.js
     ├── images.test.js       # image+caption, image alone clarify/attach, photo counts, no URL exposure
-    ├── voice.test.js        # mocked download/Groq: preview, YES/NO, expiry, guards, privacy, limits
+    ├── voice.test.js        # dormant voice pipeline offline tests: preview, YES/NO, expiry, guards, privacy, limits
     └── location.test.js     # v6 pin attach/pending/invalid, text fallback, STATUS privacy, turns/logs/page privacy, optional location_request
 ```
 
@@ -519,5 +493,4 @@ fixflow-ai/
 4. Create the webhook subscription from your Linq account/dashboard with `target_url` pointing at the public URL `https://<your-service-host>/webhook?version=2026-02-03`, subscribe to `message.received`, optionally bind `phone_numbers`, then put the returned `signing_secret` into `LINQ_WEBHOOK_SECRET`.
 5. Optionally set `LINQ_AGENT_BOT_NUMBERS` to the same E.164 number to ignore events for other lines.
 6. For WhatsApp: open the Linq WhatsApp sandbox dashboard, create and scan the link, send the prefilled `START <code>` message, copy the sandbox API key into `LINQ_WHATSAPP_API_KEY`, create the webhook endpoint targeting `https://<your-service-host>/webhook/whatsapp`, and put its `whsec_...` secret into `LINQ_WHATSAPP_WEBHOOK_SECRET` (for example via Render **Environment**).
-7. Optionally set `GROQ_API_KEY` (and `GROQ_LANGUAGE`) so voice notes are transcribed into previews; reply `YES` or `NO` from the phone to confirm/cancel.
-8. A real send/receive smoke test from a phone on the sandbox (iMessage/SMS/RCS and WhatsApp), including sending an image with a natural-language caption, an image alone, a voice note through preview -> `YES`/`NO`, and v6 location (a WhatsApp pin with an open job and with no open job, the `LOCATION FF-001 <address or maps link>` text fallback, private `STATUS`, `/api/turns` privacy, and optional `location_request` delivery). None of steps 1-8 has been performed for v6; the v6 location changes (and v5 voice intake) are built and verified offline with mocked transports/downloads and Groq only, nothing was deployed here, and no money was spent. Live Linq attachment/audio/location delivery, live `location_request` acceptance, and live Groq transcription have not been verified.
+7. A real send/receive smoke test from a phone on the sandbox (iMessage/SMS/RCS and WhatsApp), including sending an image with a natural-language caption, an image alone, and v6 location (a WhatsApp pin with an open job and with no open job, the `LOCATION FF-001 <address or maps link>` text fallback, private `STATUS`, `/api/turns` privacy, and optional `location_request` delivery). None of steps 1-7 has been performed for v6; the v6 location changes are built and verified offline with mocked transports, nothing was deployed here, and no money was spent. Live Linq attachment/location delivery and live `location_request` acceptance have not been verified.

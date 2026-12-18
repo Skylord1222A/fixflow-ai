@@ -20,6 +20,7 @@ test('START returns the welcome message, example, and command list', () => {
     assert.ok(result.reply.includes(command), `START should list ${command}`);
   }
   assert.ok(result.reply.includes('Urgency: low, normal, high, or urgent'));
+  assert.ok(!/voice|audio|transcri|groq/i.test(result.reply), 'START makes no voice claims');
 
   // Case-insensitive and whitespace tolerant.
   assert.equal(brain.respond(ALICE, '  start  ').intent, 'start');
