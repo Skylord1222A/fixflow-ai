@@ -196,14 +196,14 @@
     var message = String(rawText || '').trim();
     var photoCount = currentPhotoCount();
     if (!message && photoCount === 0) {
-      showError('Type a message first, for example START. Or choose a mock photo count to test an image-only message.');
+      showError('Type a message first, for example START. Or choose a photo count to test an image-only message.');
       input.focus();
       return;
     }
 
     showError('');
     setBusy(true);
-    setStatus(photoCount > 0 ? 'Sending to the deterministic brain with ' + photoCount + ' mock photo(s)...' : 'Sending to the deterministic brain...');
+    setStatus(photoCount > 0 ? 'Sending with ' + photoCount + ' photo(s)...' : 'Sending...');
     appendMessage('user', message || '[photo]' + (photoCount > 1 ? ' x' + photoCount : ''));
 
     var startedAt = performance.now();
@@ -269,8 +269,8 @@
     photosSelect.addEventListener('change', function () {
       var count = currentPhotoCount();
       setStatus(count > 0
-        ? 'Mock photo count set to ' + count + ' for the next message (metadata only, no upload).'
-        : 'Mock photo count off. The next message is text only.');
+        ? 'Photo count set to ' + count + ' for the next message (metadata only, no upload).'
+        : 'Photo count off. The next message is text only.');
     });
   }
 
@@ -283,7 +283,7 @@
       resetPhotoCount();
       clearChat();
       showError('');
-      setStatus('Started a fresh demo shop. Its first job will be FF-001, currency NGN.');
+      setStatus('Started a fresh tester session. Its first job will be FF-001, currency NGN.');
       input.value = 'START';
       input.focus();
     });

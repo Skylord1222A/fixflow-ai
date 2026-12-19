@@ -25,7 +25,7 @@ async function postBrain(baseUrl, payload) {
   return { response, status: response.status, json, text };
 }
 
-test('GET / shows a live sms: START CTA above the fold when LINQ_SMS_NUMBER is configured', async (t) => {
+test('GET / shows a live sms: START CTA above the fold when an SMS number is configured', async (t) => {
   const server = await withServer(t, { smsNumber: '+14155551234' });
   const response = await fetch(server.url('/'));
   assert.equal(response.status, 200);
@@ -46,22 +46,35 @@ test('GET / shows a live sms: START CTA above the fold when LINQ_SMS_NUMBER is c
     html,
     /<a id="text-start"[^>]*href="sms:\+14155551234\?&body=START"[^>]*data-sms-state="live"/,
   );
-  assert.ok(html.includes('TEXT-TO-JOB LIVE'));
+  assert.ok(html.includes('SMS LINE LIVE'));
   assert.ok(html.includes('Text START to FixFlow'));
   assert.ok(html.includes('+1 (415) 555-1234'));
-  assert.ok(html.includes('SMS line configured from <code>LINQ_SMS_NUMBER</code>: <code>+14155551234</code>'));
+  assert.ok(!html.includes('LINQ_SMS_NUMBER'));
+  assert.ok(!html.includes('TEXT-TO-JOB WORKBENCH'));
+  assert.ok(!html.includes('TEXT-TO-JOB LIVE'));
+  assert.ok(!html.includes('Try the brain'));
+  assert.ok(!html.includes('Demo shop'));
+  assert.ok(!html.includes('MOCK PHOTOS'));
+  assert.ok(!html.includes('Mock photos'));
   assert.ok(!html.includes('SANDBOX NUMBER PENDING'));
   assert.ok(!html.includes('SMS START button pending'));
   assert.ok(!html.includes('__SMS_'));
+  assert.ok(!html.includes('__SETUP_NOTE__'));
 
   // CTA and live tester are in the hero, before the phone visual and later sections.
   const ctaIndex = html.indexOf('data-testid="sms-cta"');
   const testerIndex = html.indexOf('id="tester"');
+  const formIndex = html.indexOf('id="tester-form"');
+  const chatIndex = html.indexOf('id="chat-log"');
   const visualIndex = html.indexOf('class="hero-visual"');
   const howItWorksIndex = html.indexOf('id="how-it-works"');
   assert.ok(ctaIndex > 0, 'CTA should exist');
   assert.ok(testerIndex > 0, 'web tester should exist');
   assert.ok(ctaIndex < testerIndex, 'CTA should come before the web tester in the hero');
+  assert.ok(testerIndex < formIndex, 'tester input should be inside the web tester');
+  assert.ok(formIndex < chatIndex, 'tester input and Send should come before the chat log');
+  assert.ok(html.includes('id="tester-input"'));
+  assert.ok(html.includes('id="send-button"'));
   assert.ok(ctaIndex < visualIndex, 'CTA should come before the phone visual');
   assert.ok(testerIndex < howItWorksIndex, 'web tester should be above the fold, before later sections');
   assert.ok(ctaIndex < howItWorksIndex, 'CTA should be above the fold, before later sections');
@@ -80,15 +93,16 @@ test('GET / shows a clearly marked placeholder CTA, not a fake SMS link, when no
   const html = await response.text();
 
   assert.match(html, /<a id="text-start"[^>]*href="#sandbox-pending"[^>]*data-sms-state="pending"[^>]*aria-disabled="true"/);
-  assert.ok(html.includes('SANDBOX NUMBER PENDING'));
+  assert.ok(html.includes('SMS NUMBER PENDING'));
   assert.ok(html.includes('SMS START button pending'));
   assert.ok(html.includes('SMS button placeholder'));
   assert.ok(html.includes('Placeholder only - no live number is set yet.'));
-  assert.ok(html.includes('Sandbox number pending.'));
-  assert.ok(html.includes('LINQ_SMS_NUMBER'));
+  assert.ok(!html.includes('LINQ_SMS_NUMBER'));
+  assert.ok(!html.includes('Sandbox number pending.'));
   assert.ok(!html.includes('href="sms:'), 'pending page must not expose a fake sms: link');
-  assert.ok(!html.includes('TEXT-TO-JOB LIVE'));
+  assert.ok(!html.includes('SMS LINE LIVE'));
   assert.ok(!html.includes('__SMS_'));
+  assert.ok(!html.includes('__SETUP_NOTE__'));
 
   const ctaIndex = html.indexOf('data-testid="sms-cta"');
   const testerIndex = html.indexOf('id="tester"');

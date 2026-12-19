@@ -653,7 +653,9 @@ test('web tester photo count mock supports caption jobs, image-only clarify, and
 
   const page = await (await fetch(server.url('/'))).text();
   assert.ok(page.includes('id="tester-photos"'));
-  assert.ok(page.includes('Mock photos'));
+  assert.ok(page.includes('aria-label="Photo count for the next message"'));
+  assert.ok(!page.includes('Mock photos'));
+  assert.ok(!page.includes('MOCK PHOTOS'));
   assert.ok(page.includes('Photos: n'));
   assert.ok(!page.includes('__SMS_'));
 

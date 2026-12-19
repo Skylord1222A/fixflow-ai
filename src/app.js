@@ -155,24 +155,22 @@ export function renderPage(template, { smsNumber, year }) {
   const tokens = live
     ? {
         __SMS_BADGE_CLASS__: 'status-badge status-badge--live',
-        __SMS_BADGE_LABEL__: 'TEXT-TO-JOB LIVE',
+        __SMS_BADGE_LABEL__: 'SMS LINE LIVE',
         __SMS_HREF__: `sms:${smsNumber}?&body=START`,
         __SMS_ATTRS__: 'data-sms-state="live"',
         __SMS_CTA_KICKER__: 'Text to start',
         __SMS_CTA_LABEL__: 'Text START to FixFlow',
         __SMS_META__: `Opens Messages to <strong>${escapeHtml(formatPhoneDisplay(smsNumber))}</strong> with <code>START</code> prefilled. Or text <code>${escapeHtml(smsNumber)}</code> from any phone.`,
-        __SETUP_NOTE__: `<span class="setup-dot setup-dot--live" aria-hidden="true"></span> SMS line configured from <code>LINQ_SMS_NUMBER</code>: <code>${escapeHtml(smsNumber)}</code>`,
         __YEAR__: String(year),
       }
     : {
         __SMS_BADGE_CLASS__: 'status-badge status-badge--pending',
-        __SMS_BADGE_LABEL__: 'SANDBOX NUMBER PENDING',
+        __SMS_BADGE_LABEL__: 'SMS NUMBER PENDING',
         __SMS_HREF__: '#sandbox-pending',
         __SMS_ATTRS__: 'data-sms-state="pending" aria-disabled="true"',
         __SMS_CTA_KICKER__: 'SMS button placeholder',
         __SMS_CTA_LABEL__: 'SMS START button pending',
-        __SMS_META__: 'Placeholder only - no live number is set yet. Set <code>LINQ_SMS_NUMBER</code> to turn this into <code>sms:+1...?&amp;body=START</code>.',
-        __SETUP_NOTE__: '<span class="setup-dot setup-dot--pending" aria-hidden="true"></span> <strong>Sandbox number pending.</strong> This CTA is a clearly marked placeholder until <code>LINQ_SMS_NUMBER</code> is set.',
+        __SMS_META__: 'Placeholder only - no live number is set yet.',
         __YEAR__: String(year),
       };
 

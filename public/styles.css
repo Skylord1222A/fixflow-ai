@@ -957,6 +957,7 @@ code {
 
 .chat-log {
   height: 210px;
+  margin-top: 10px;
   overflow-y: auto;
   background: #fffdf8;
   border: 1px solid var(--line);

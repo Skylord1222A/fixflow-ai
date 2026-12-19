@@ -31,11 +31,10 @@
     <section class="hero">
       <div class="shell hero-grid">
         <div class="hero-copy">
-          <p class="kicker">TEXT-TO-JOB WORKBENCH</p>
           <h1>Run service jobs from the thread you already have.</h1>
           <p class="hero-lede">FixFlow AI turns plain messages into job tickets, quotes, and receipts for service shops - no app, no login.</p>
 
-          <div class="hero-cta" data-testid="sms-cta">
+          <div id="sandbox-pending" class="hero-cta" data-testid="sms-cta">
             <a id="text-start" class="sms-button" href="__SMS_HREF__" __SMS_ATTRS__ data-sms-cta>
               <span class="sms-button-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M21 12a8 8 0 0 1-8 8H7l-4 2 1.2-4.2A8 8 0 1 1 21 12Z"></path></svg>
@@ -46,14 +45,13 @@
               </span>
             </a>
             <p class="hero-meta">__SMS_META__</p>
-            <p id="sandbox-pending" class="setup-note">__SETUP_NOTE__</p>
           </div>
 
           <div id="how-to-try" class="howto">
             <p class="howto-label">HOW TO TRY IT</p>
             <ol class="howto-steps">
               <li><strong>Text <code>START</code></strong> to the SMS line above.</li>
-              <li><strong>Or use the <a class="inline-link" href="#tester">live web tester</a></strong> on this page - same brain, same commands.</li>
+              <li><strong>Or <a class="inline-link" href="#tester">try the web tester</a></strong> - same commands and replies.</li>
             </ol>
           </div>
         </div>
@@ -62,9 +60,7 @@
           <div class="tester-card">
             <div class="tester-head">
               <div>
-                <p class="kicker">LIVE WEB TESTER</p>
-                <h2>Try the brain.</h2>
-                <p class="tester-sub">Demo shop: <code id="demo-sender">web-demo</code></p>
+                <h2>Try the web tester.</h2>
               </div>
               <div class="tester-actions">
                 <label class="currency-field" for="tester-currency">
@@ -79,16 +75,24 @@
                   </select>
                 </label>
                 <label class="currency-field" for="tester-photos">
-                  <span>Mock photos</span>
-                  <select id="tester-photos" class="currency-select" aria-label="Mock photo count for the next message">
+                  <span>Photos</span>
+                  <select id="tester-photos" class="currency-select" aria-label="Photo count for the next message">
                     <option value="0" selected>0 (text only)</option>
                     <option value="1">1 photo</option>
                     <option value="2">2 photos</option>
                   </select>
                 </label>
-                <button type="button" id="reset-demo" class="ghost-button">New demo shop</button>
+                <button type="button" id="reset-demo" class="ghost-button">Reset chat</button>
               </div>
             </div>
+
+            <form id="tester-form" class="tester-form" autocomplete="off">
+              <label class="sr-only" for="tester-input">Message to FixFlow AI</label>
+              <input id="tester-input" name="message" type="text" maxlength="1000" placeholder="Type plain English or a command, e.g. START" value="START" spellcheck="false" autocapitalize="characters">
+              <button type="submit" id="send-button" class="send-button">Send</button>
+            </form>
+            <p id="tester-error" class="tester-error" role="alert" hidden></p>
+            <p id="tester-status" class="tester-status">Ready.</p>
 
             <div id="chat-log" class="chat-log" aria-live="polite" aria-label="Conversation with FixFlow AI">
               <div class="chat-empty" id="chat-empty">
@@ -105,14 +109,6 @@
               <button type="button" class="chip" data-fill="PAID FF-001">PAID FF-001</button>
               <button type="button" class="chip" data-fill="LOCATION FF-001 12 Main St, Ikeja">LOCATION fallback</button>
             </div>
-
-            <form id="tester-form" class="tester-form" autocomplete="off">
-              <label class="sr-only" for="tester-input">Message to FixFlow AI</label>
-              <input id="tester-input" name="message" type="text" maxlength="1000" placeholder="Type plain English or a command, e.g. START" value="START" spellcheck="false" autocapitalize="characters">
-              <button type="submit" id="send-button" class="send-button">Send</button>
-            </form>
-            <p id="tester-error" class="tester-error" role="alert" hidden></p>
-            <p id="tester-status" class="tester-status">Ready.</p>
           </div>
         </div>
       </div>
