@@ -245,11 +245,43 @@ code {
 }
 
 .hero-lede {
-  margin: 0 0 18px;
+  margin: 0 0 14px;
   max-width: 46ch;
   font-size: 0.98rem;
   line-height: 1.5;
   color: var(--ink-soft);
+}
+
+.howto {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  background: rgba(251, 248, 240, 0.72);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.howto-label {
+  margin: 0 0 6px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.howto-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.howto-steps strong {
+  color: var(--ink);
 }
 
 .hero-cta {
@@ -293,6 +325,7 @@ code {
 .send-button:focus-visible,
 .ghost-button:focus-visible,
 .currency-select:focus-visible,
+.tab-button:focus-visible,
 #tester-input:focus-visible,
 .topnav a:focus-visible,
 .inline-link:focus-visible {
@@ -407,6 +440,101 @@ code {
   font-weight: 700;
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
+}
+
+#how-to-try,
+#details {
+  scroll-margin-top: 70px;
+}
+
+/* Details tabs */
+
+.details-section {
+  padding-top: 44px;
+}
+
+.details-head {
+  margin-bottom: 20px;
+}
+
+.tabs {
+  min-width: 0;
+}
+
+.tab-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 10px 24px -20px rgba(23, 35, 29, 0.5);
+}
+
+.tab-button {
+  font: inherit;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.tab-button:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.tab-button[aria-selected="true"] {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.tab-panel {
+  margin-top: 16px;
+}
+
+.panel-lede {
+  margin: 0 0 14px;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+
+.privacy-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.detail-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px;
+  box-shadow: 0 10px 24px -20px rgba(23, 35, 29, 0.5);
+}
+
+.detail-card h3 {
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  letter-spacing: -0.01em;
+}
+
+.detail-card p {
+  margin: 0 0 10px;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.detail-card p:last-child {
+  margin-bottom: 0;
 }
 
 /* Phone visual */
@@ -1056,7 +1184,8 @@ code {
   .hero-grid,
   .how-grid,
   .command-grid,
-  .tester-grid {
+  .tester-grid,
+  .privacy-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -1131,6 +1260,17 @@ code {
 
   .section {
     padding: 52px 0;
+  }
+
+  .tab-list {
+    display: flex;
+    width: 100%;
+  }
+
+  .tab-button {
+    flex: 1 1 auto;
+    padding: 8px 10px;
+    font-size: 0.82rem;
   }
 
   .card-grid {

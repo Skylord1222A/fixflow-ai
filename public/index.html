@@ -19,9 +19,9 @@
         <span class="brand-text">FixFlow <span class="brand-accent">AI</span></span>
       </a>
       <nav class="topnav" aria-label="Page sections">
-        <a href="#how-it-works">How it works</a>
-        <a href="#commands">Commands</a>
+        <a href="#how-to-try">How to try</a>
         <a href="#tester">Web tester</a>
+        <a href="#details">Details</a>
       </nav>
       <span class="__SMS_BADGE_CLASS__" data-testid="sms-badge">__SMS_BADGE_LABEL__</span>
     </div>
@@ -33,7 +33,7 @@
         <div class="hero-copy">
           <p class="kicker">TEXT-TO-JOB WORKBENCH</p>
           <h1>Run service jobs from the thread you already have.</h1>
-          <p class="hero-lede">Turn plain messages into job tickets, quotes, and receipts - no app, no login. Share a one-time job location with a WhatsApp pin or <code>LOCATION FF-001 12 Main St, Ikeja</code>: one-time pin, not live tracking.</p>
+          <p class="hero-lede">FixFlow AI turns plain messages into job tickets, quotes, and receipts for service shops - no app, no login.</p>
 
           <div class="hero-cta" data-testid="sms-cta">
             <a id="text-start" class="sms-button" href="__SMS_HREF__" __SMS_ATTRS__ data-sms-cta>
@@ -49,7 +49,13 @@
             <p id="sandbox-pending" class="setup-note">__SETUP_NOTE__</p>
           </div>
 
-          <p class="hero-cta-alt">Prefer typing? <a class="inline-link" href="#tester">Use the live web tester</a> - same brain, same commands.</p>
+          <div id="how-to-try" class="howto">
+            <p class="howto-label">HOW TO TRY IT</p>
+            <ol class="howto-steps">
+              <li><strong>Text <code>START</code></strong> to the SMS line above.</li>
+              <li><strong>Or use the <a class="inline-link" href="#tester">live web tester</a></strong> on this page - same brain, same commands.</li>
+            </ol>
+          </div>
         </div>
 
         <div id="tester" class="hero-tester">
@@ -127,128 +133,140 @@
       </div>
     </section>
 
-    <section id="how-it-works" class="section">
+    <section id="details" class="section section-alt details-section" aria-label="FixFlow details">
       <div class="shell">
-        <div class="section-head">
-          <p class="kicker">HOW IT WORKS</p>
-          <h2>One thread. Four messages. Done.</h2>
-          <p class="section-lede">Separate workspace per sender. State survives restarts with Supabase, or stays in memory and says so.</p>
+        <div class="section-head details-head">
+          <p class="kicker">EXPLORE</p>
+          <h2>The details, on demand.</h2>
+          <p class="section-lede">Switch views for the workflow, command reference, and privacy rules.</p>
         </div>
-        <div class="how-grid">
-          <div class="card-grid">
-            <article class="feature-card">
-              <span class="feature-num">01</span>
-              <h3>Text START</h3>
-              <p>Get the welcome message and a copy-paste example.</p>
-            </article>
-            <article class="feature-card">
-              <span class="feature-num">02</span>
-              <h3>Create the job</h3>
-              <p>Plain English or <code>JOB:</code> opens <code>FF-001</code>. Photos store metadata only; no diagnosis from photos.</p>
-            </article>
-            <article class="feature-card">
-              <span class="feature-num">03</span>
-              <h3>Quote and finish</h3>
-              <p><code>QUOTE FF-001 250</code> or plain English returns customer-ready wording in your currency.</p>
-            </article>
-            <article class="feature-card">
-              <span class="feature-num">04</span>
-              <h3>Mark paid</h3>
-              <p><code>DONE</code> needs a quote; <code>PAID</code> needs <code>DONE</code>. FixFlow never invents a confirmation or payment.</p>
-            </article>
-          </div>
-          <div class="hero-visual" aria-label="Example FixFlow text conversation">
-            <div class="phone">
-              <div class="phone-top">
-                <span class="phone-contact">FixFlow AI</span>
-                <span class="phone-sub">Text Message - today</span>
-              </div>
-              <div class="bubbles">
-                <div class="bubble bubble-out">START</div>
-                <div class="bubble bubble-in">
-                  <p>FixFlow AI here - run service jobs by text. No app, no login.</p>
-                </div>
-                <div class="bubble bubble-out">Mrs Ada brought Camry, brake pads noisy, urgent</div>
-                <div class="bubble bubble-in">
-                  <p>Job FF-001 created - status NEW.</p>
-                  <p>Add a quote with: QUOTE FF-001 250</p>
-                </div>
-              </div>
-              <div class="phone-foot">SMS / RCS / iMessage / WhatsApp</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
 
-    <section id="commands" class="section section-alt">
-      <div class="shell">
-        <div class="section-head">
-          <p class="kicker">COMMAND REFERENCE</p>
-          <h2>What the thread understands.</h2>
-          <p class="section-lede">Commands are case-insensitive; plain English works for common moves.</p>
-        </div>
-        <div class="command-grid">
-          <div class="command-table" role="table" aria-label="FixFlow text commands">
-            <div class="command-row command-row--head" role="row">
-              <span role="columnheader">You text</span>
-              <span role="columnheader">What happens</span>
-            </div>
-            <div class="command-row" role="row">
-              <code role="cell">START</code>
-              <span role="cell">Welcome message and example</span>
-            </div>
-            <div class="command-row" role="row">
-              <code role="cell">JOB: Jane Doe, brake pads grinding, high</code>
-              <span role="cell">New ticket with urgency <code>low</code>, <code>normal</code>, <code>high</code>, or <code>urgent</code></span>
-            </div>
-            <div class="command-row" role="row">
-              <code role="cell">QUOTE FF-001 250</code>
-              <span role="cell">Records the quote and returns customer-ready wording</span>
-            </div>
-            <div class="command-row" role="row">
-              <code role="cell">CURRENCY NGN</code>
-              <span role="cell">Per-sender currency: <code>₦250.00</code>, <code>$250.00</code>, <code>£250.00</code>, <code>GHS 250.00</code>, <code>KES 250.00</code>, <code>ZAR 250.00</code></span>
-            </div>
-            <div class="command-row" role="row">
-              <code role="cell">STATUS FF-001</code>
-              <span role="cell">Status, customer, issue, urgency, <code>Photos: n</code>, private location when shared, quote, history</span>
-            </div>
-            <div class="command-row" role="row">
-              <code role="cell">DONE FF-001</code>
-              <span role="cell">Requires a quote; returns completion report with <code>Photos: n</code></span>
-            </div>
-            <div class="command-row" role="row">
-              <code role="cell">PAID FF-001</code>
-              <span role="cell">Requires <code>DONE</code>; records payment and returns a receipt</span>
-            </div>
-            <div class="command-row" role="row">
-              <code role="cell">LIST</code>
-              <span role="cell">Open jobs with quote, urgency, and <code>Photos: n</code></span>
-            </div>
-            <div class="command-row" role="row">
-              <code role="cell">LOCATION FF-001 12 Main St, Ikeja</code>
-              <span role="cell">One-time location for iMessage/SMS/WhatsApp text. WhatsApp pins attach to your latest open job. Invalid pins are rejected; <code>PAID</code> tickets are locked; turns record <code>location shared</code>. One-time pin, not live tracking.</span>
-            </div>
-            <div class="command-row" role="row">
-              <code role="cell">Photo + caption, or photo alone</code>
-              <span role="cell">Caption creates the job with <code>Photos: 1</code>; a photo alone asks customer and issue, then attaches to the next job. Metadata only, no media URLs, no diagnosis.</span>
-            </div>
-            <div class="command-row" role="row">
-              <code role="cell">quote 45000 for Mrs Ada / Mrs Ada job done / Mrs Ada paid</code>
-              <span role="cell">Plain-English intake uses the same guards as the commands</span>
+        <div class="tabs">
+          <div class="tab-list" role="tablist" aria-label="FixFlow details">
+            <button type="button" class="tab-button" id="tab-how" role="tab" aria-selected="true" aria-controls="how-it-works" data-tab-target="how-it-works">How it works</button>
+            <button type="button" class="tab-button" id="tab-commands" role="tab" aria-selected="false" aria-controls="commands" tabindex="-1" data-tab-target="commands">Commands</button>
+            <button type="button" class="tab-button" id="tab-privacy" role="tab" aria-selected="false" aria-controls="privacy" tabindex="-1" data-tab-target="privacy">Privacy &amp; location</button>
+          </div>
+
+          <div id="how-it-works" class="tab-panel" role="tabpanel" aria-labelledby="tab-how">
+            <div class="how-grid">
+              <div class="card-grid">
+                <article class="feature-card">
+                  <span class="feature-num">01</span>
+                  <h3>Text START</h3>
+                  <p>Get the welcome message and a copy-paste example.</p>
+                </article>
+                <article class="feature-card">
+                  <span class="feature-num">02</span>
+                  <h3>Create the job</h3>
+                  <p>Plain English or <code>JOB:</code> opens <code>FF-001</code>. Photos store metadata only; no diagnosis from photos.</p>
+                </article>
+                <article class="feature-card">
+                  <span class="feature-num">03</span>
+                  <h3>Quote and finish</h3>
+                  <p><code>QUOTE FF-001 250</code> or plain English returns customer-ready wording in your currency.</p>
+                </article>
+                <article class="feature-card">
+                  <span class="feature-num">04</span>
+                  <h3>Mark paid</h3>
+                  <p><code>DONE</code> needs a quote; <code>PAID</code> needs <code>DONE</code>. FixFlow never invents a confirmation or payment.</p>
+                </article>
+              </div>
+              <div class="hero-visual" aria-label="Example FixFlow text conversation">
+                <div class="phone">
+                  <div class="phone-top">
+                    <span class="phone-contact">FixFlow AI</span>
+                    <span class="phone-sub">Text Message - today</span>
+                  </div>
+                  <div class="bubbles">
+                    <div class="bubble bubble-out">START</div>
+                    <div class="bubble bubble-in">
+                      <p>FixFlow AI here - run service jobs by text. No app, no login.</p>
+                    </div>
+                    <div class="bubble bubble-out">Mrs Ada brought Camry, brake pads noisy, urgent</div>
+                    <div class="bubble bubble-in">
+                      <p>Job FF-001 created - status NEW.</p>
+                      <p>Add a quote with: QUOTE FF-001 250</p>
+                    </div>
+                  </div>
+                  <div class="phone-foot">SMS / RCS / iMessage / WhatsApp</div>
+                </div>
+              </div>
             </div>
           </div>
 
-          <aside class="rules-card">
-            <h3>Built to stay honest</h3>
-            <ul class="rules-list">
-              <li><strong>Deterministic brain.</strong> Same text, same reply. No invented confirmations or payments.</li>
-              <li><strong>Photos are metadata only.</strong> No media URLs stored, returned, or logged; no diagnosis from photos.</li>
-              <li><strong>Location is one-time and private.</strong> Not live tracking. Details stay in the private <code>STATUS</code> reply; <code>/api/turns</code> records <code>location shared</code> only.</li>
-              <li><strong>Private by default.</strong> Phone numbers and emails are redacted from turns and never logged raw.</li>
-            </ul>
-          </aside>
+          <div id="commands" class="tab-panel" role="tabpanel" aria-labelledby="tab-commands" hidden>
+            <p class="panel-lede">Commands are case-insensitive; plain English works for common moves.</p>
+            <div class="command-table" role="table" aria-label="FixFlow text commands">
+              <div class="command-row command-row--head" role="row">
+                <span role="columnheader">You text</span>
+                <span role="columnheader">What happens</span>
+              </div>
+              <div class="command-row" role="row">
+                <code role="cell">START</code>
+                <span role="cell">Welcome message and example</span>
+              </div>
+              <div class="command-row" role="row">
+                <code role="cell">JOB: Jane Doe, brake pads grinding, high</code>
+                <span role="cell">New ticket with urgency <code>low</code>, <code>normal</code>, <code>high</code>, or <code>urgent</code></span>
+              </div>
+              <div class="command-row" role="row">
+                <code role="cell">QUOTE FF-001 250</code>
+                <span role="cell">Records the quote and returns customer-ready wording</span>
+              </div>
+              <div class="command-row" role="row">
+                <code role="cell">CURRENCY NGN</code>
+                <span role="cell">Per-sender currency: <code>₦250.00</code>, <code>$250.00</code>, <code>£250.00</code>, <code>GHS 250.00</code>, <code>KES 250.00</code>, <code>ZAR 250.00</code></span>
+              </div>
+              <div class="command-row" role="row">
+                <code role="cell">STATUS FF-001</code>
+                <span role="cell">Status, customer, issue, urgency, <code>Photos: n</code>, private location when shared, quote, history</span>
+              </div>
+              <div class="command-row" role="row">
+                <code role="cell">DONE FF-001</code>
+                <span role="cell">Requires a quote; returns completion report with <code>Photos: n</code></span>
+              </div>
+              <div class="command-row" role="row">
+                <code role="cell">PAID FF-001</code>
+                <span role="cell">Requires <code>DONE</code>; records payment and returns a receipt</span>
+              </div>
+              <div class="command-row" role="row">
+                <code role="cell">LIST</code>
+                <span role="cell">Open jobs with quote, urgency, and <code>Photos: n</code></span>
+              </div>
+              <div class="command-row" role="row">
+                <code role="cell">LOCATION FF-001 12 Main St, Ikeja</code>
+                <span role="cell">One-time location for iMessage/SMS/WhatsApp text. WhatsApp pins attach to your latest open job. Invalid pins are rejected; <code>PAID</code> tickets are locked; turns record <code>location shared</code>. One-time pin, not live tracking.</span>
+              </div>
+              <div class="command-row" role="row">
+                <code role="cell">Photo + caption, or photo alone</code>
+                <span role="cell">Caption creates the job with <code>Photos: 1</code>; a photo alone asks customer and issue, then attaches to the next job. Metadata only, no media URLs, no diagnosis.</span>
+              </div>
+              <div class="command-row" role="row">
+                <code role="cell">quote 45000 for Mrs Ada / Mrs Ada job done / Mrs Ada paid</code>
+                <span role="cell">Plain-English intake uses the same guards as the commands</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="privacy" class="tab-panel" role="tabpanel" aria-labelledby="tab-privacy" hidden>
+            <div class="privacy-grid">
+              <aside class="rules-card">
+                <h3>Built to stay honest</h3>
+                <ul class="rules-list">
+                  <li><strong>Deterministic brain.</strong> Same text, same reply. No invented confirmations or payments.</li>
+                  <li><strong>Photos are metadata only.</strong> No media URLs stored, returned, or logged; no diagnosis from photos.</li>
+                  <li><strong>Location is one-time and private.</strong> Not live tracking. Details stay in the private <code>STATUS</code> reply; <code>/api/turns</code> records <code>location shared</code> only.</li>
+                  <li><strong>Private by default.</strong> Phone numbers and emails are redacted from turns and never logged raw.</li>
+                </ul>
+              </aside>
+              <article class="detail-card">
+                <h3>Location, on your terms</h3>
+                <p>Share a one-time job location with a WhatsApp pin or <code>LOCATION FF-001 12 Main St, Ikeja</code>: one-time pin, not live tracking.</p>
+                <p>Separate workspace per sender. State survives restarts with Supabase, or stays in memory and says so.</p>
+              </article>
+            </div>
+          </div>
         </div>
       </div>
     </section>

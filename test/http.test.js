@@ -104,6 +104,32 @@ test('GET / shows a clearly marked placeholder CTA, not a fake SMS link, when no
   assert.ok(!invalidHtml.includes('415-555-1234'));
 });
 
+test('GET / organizes extra content into tabs below the hero with a one-sentence purpose', async (t) => {
+  const server = await withServer(t);
+  const response = await fetch(server.url('/'));
+  assert.equal(response.status, 200);
+  const html = await response.text();
+
+  const lede = html.match(/<p class="hero-lede">([\s\S]*?)<\/p>/);
+  assert.ok(lede, 'hero purpose should exist');
+  const sentences = lede[1].match(/[.!?](\s|$)/g) || [];
+  assert.equal(sentences.length, 1, 'hero purpose should be one sentence');
+
+  assert.ok(html.includes('id="how-to-try"'));
+  assert.ok(html.includes('HOW TO TRY IT'));
+  assert.ok(html.includes('role="tablist"'));
+  assert.match(html, /<button[^>]*id="tab-how"[^>]*aria-selected="true"[^>]*aria-controls="how-it-works"[^>]*data-tab-target="how-it-works"/);
+  assert.match(html, /<button[^>]*id="tab-commands"[^>]*aria-selected="false"[^>]*aria-controls="commands"[^>]*data-tab-target="commands"/);
+  assert.match(html, /<button[^>]*id="tab-privacy"[^>]*aria-selected="false"[^>]*aria-controls="privacy"[^>]*data-tab-target="privacy"/);
+  assert.match(html, /<div id="how-it-works" class="tab-panel" role="tabpanel"[^>]*>/);
+  assert.match(html, /<div id="commands" class="tab-panel" role="tabpanel"[^>]*hidden>/);
+  assert.match(html, /<div id="privacy" class="tab-panel" role="tabpanel"[^>]*hidden>/);
+
+  const testerIndex = html.indexOf('id="tester"');
+  const tabsIndex = html.indexOf('role="tablist"');
+  assert.ok(testerIndex > 0 && tabsIndex > testerIndex, 'tabs should sit below the above-fold hero');
+});
+
 test('GET /api/health returns 200 JSON with integration flags only, never secrets or phone numbers', async (t) => {
   const server = await withServer(t, {
     smsNumber: '+14155551234',

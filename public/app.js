@@ -17,6 +17,41 @@
   var currencySelect = document.getElementById('tester-currency');
   var photosSelect = document.getElementById('tester-photos');
   var chips = document.querySelectorAll('.chip');
+  var tabButtons = document.querySelectorAll('[data-tab-target]');
+  var tabPanels = document.querySelectorAll('.tab-panel');
+
+  function activateTab(selected) {
+    if (!selected) return;
+    var targetId = selected.getAttribute('data-tab-target');
+    if (!targetId) return;
+    for (var t = 0; t < tabButtons.length; t += 1) {
+      var button = tabButtons[t];
+      var isSelected = button === selected;
+      button.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+      button.setAttribute('tabindex', isSelected ? '0' : '-1');
+    }
+    for (var p = 0; p < tabPanels.length; p += 1) {
+      tabPanels[p].hidden = tabPanels[p].id !== targetId;
+    }
+  }
+
+  for (var tabIndex = 0; tabIndex < tabButtons.length; tabIndex += 1) {
+    tabButtons[tabIndex].addEventListener('click', function (event) {
+      activateTab(event.currentTarget);
+    });
+    tabButtons[tabIndex].addEventListener('keydown', function (event) {
+      var currentIndex = Array.prototype.indexOf.call(tabButtons, event.currentTarget);
+      var nextIndex = null;
+      if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabButtons.length;
+      else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabButtons.length) % tabButtons.length;
+      else if (event.key === 'Home') nextIndex = 0;
+      else if (event.key === 'End') nextIndex = tabButtons.length - 1;
+      if (nextIndex === null) return;
+      event.preventDefault();
+      activateTab(tabButtons[nextIndex]);
+      tabButtons[nextIndex].focus();
+    });
+  }
 
   if (!input || !form || !sendButton || !chatLog) return;
 
