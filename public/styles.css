@@ -109,8 +109,8 @@ code {
 .topbar-inner {
   display: flex;
   align-items: center;
-  gap: 24px;
-  min-height: 66px;
+  gap: 18px;
+  min-height: 56px;
 }
 
 .brand {
@@ -213,7 +213,7 @@ code {
 /* Hero */
 
 .hero {
-  padding: 44px 0 56px;
+  padding: 24px 0 32px;
   background:
     radial-gradient(circle at 88% 8%, rgba(242, 107, 33, 0.12), transparent 42%),
     radial-gradient(circle at 4% 96%, rgba(31, 107, 79, 0.1), transparent 40%);
@@ -221,8 +221,8 @@ code {
 
 .hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-  gap: 48px;
+  grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
+  gap: 32px;
   align-items: start;
 }
 
@@ -236,24 +236,25 @@ code {
 }
 
 .hero h1 {
-  margin: 0 0 18px;
+  margin: 0 0 12px;
   font-family: var(--font-display);
-  font-size: clamp(2.15rem, 4.6vw, 3.45rem);
-  line-height: 1.04;
+  font-size: clamp(1.95rem, 3.7vw, 2.85rem);
+  line-height: 1.06;
   letter-spacing: -0.03em;
   font-weight: 800;
 }
 
 .hero-lede {
-  margin: 0 0 26px;
-  max-width: 56ch;
-  font-size: 1.08rem;
+  margin: 0 0 18px;
+  max-width: 46ch;
+  font-size: 0.98rem;
+  line-height: 1.5;
   color: var(--ink-soft);
 }
 
 .hero-cta {
-  margin: 0 0 16px;
-  padding: 18px;
+  margin: 0 0 12px;
+  padding: 14px;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -263,9 +264,9 @@ code {
 .sms-button {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
-  padding: 16px 20px;
+  padding: 13px 16px;
   border-radius: 14px;
   background: var(--accent);
   color: #fff;
@@ -320,9 +321,9 @@ code {
 .sms-button-icon {
   display: inline-grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.2);
   flex: none;
 }
@@ -348,14 +349,14 @@ code {
 }
 
 .sms-button-label {
-  font-size: 1.22rem;
+  font-size: 1.08rem;
   font-weight: 800;
   letter-spacing: -0.01em;
 }
 
 .hero-meta {
-  margin: 12px 0 0;
-  font-size: 0.92rem;
+  margin: 9px 0 0;
+  font-size: 0.84rem;
   color: var(--ink-soft);
 }
 
@@ -364,13 +365,13 @@ code {
 }
 
 .setup-note {
-  margin: 12px 0 0;
-  padding: 10px 12px;
+  margin: 9px 0 0;
+  padding: 8px 10px;
   border-radius: 10px;
   background: var(--warn-soft);
   border: 1px solid #ecd39c;
   color: #6d4300;
-  font-size: 0.86rem;
+  font-size: 0.8rem;
   display: block;
 }
 
@@ -397,7 +398,7 @@ code {
 
 .hero-cta-alt {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: 0.88rem;
   color: var(--ink-soft);
 }
 
@@ -415,11 +416,16 @@ code {
   justify-content: center;
 }
 
+.hero-tester {
+  min-width: 0;
+  scroll-margin-top: 70px;
+}
+
 .phone {
-  width: min(100%, 380px);
+  width: min(100%, 310px);
   background: var(--ink);
-  border-radius: 34px;
-  padding: 12px;
+  border-radius: 30px;
+  padding: 10px;
   box-shadow: 0 30px 60px -30px rgba(23, 35, 29, 0.65);
   transform: rotate(1.2deg);
 }
@@ -551,7 +557,7 @@ code {
 /* Sections */
 
 .section {
-  padding: 76px 0;
+  padding: 52px 0;
 }
 
 .section-alt {
@@ -561,14 +567,14 @@ code {
 }
 
 .section-head {
-  max-width: 720px;
-  margin-bottom: 36px;
+  max-width: 680px;
+  margin-bottom: 26px;
 }
 
 .section-head h2 {
   margin: 0 0 12px;
   font-family: var(--font-display);
-  font-size: clamp(1.7rem, 3.2vw, 2.45rem);
+  font-size: clamp(1.55rem, 2.7vw, 2.15rem);
   line-height: 1.1;
   letter-spacing: -0.025em;
   font-weight: 800;
@@ -577,7 +583,7 @@ code {
 .section-lede {
   margin: 0;
   color: var(--ink-soft);
-  font-size: 1.02rem;
+  font-size: 0.95rem;
 }
 
 .card-grid {
@@ -586,11 +592,22 @@ code {
   gap: 18px;
 }
 
+.how-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.how-grid .card-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .feature-card {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 22px;
+  padding: 18px;
   box-shadow: 0 10px 24px -20px rgba(23, 35, 29, 0.5);
 }
 
@@ -607,14 +624,14 @@ code {
 .feature-card h3 {
   margin: 0 0 8px;
   font-family: var(--font-display);
-  font-size: 1.15rem;
+  font-size: 1.08rem;
   letter-spacing: -0.01em;
 }
 
 .feature-card p {
   margin: 0;
   color: var(--ink-soft);
-  font-size: 0.94rem;
+  font-size: 0.88rem;
 }
 
 /* Commands */
@@ -637,11 +654,11 @@ code {
 .command-row {
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  gap: 16px;
-  padding: 14px 18px;
+  gap: 14px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   align-items: baseline;
-  font-size: 0.95rem;
+  font-size: 0.88rem;
 }
 
 .command-row:last-child {
@@ -672,7 +689,7 @@ code {
   background: var(--ink);
   color: var(--paper);
   border-radius: var(--radius);
-  padding: 24px;
+  padding: 20px;
   box-shadow: var(--shadow);
 }
 
@@ -689,8 +706,8 @@ code {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  font-size: 0.93rem;
+  gap: 10px;
+  font-size: 0.88rem;
 }
 
 .rules-list li {
@@ -732,7 +749,7 @@ code {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 22px;
+  padding: 16px;
   box-shadow: var(--shadow);
 }
 
@@ -740,14 +757,20 @@ code {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 14px;
+  gap: 12px;
+  margin-bottom: 10px;
 }
 
+.tester-head .kicker {
+  margin-bottom: 2px;
+}
+
+.tester-head h2,
 .tester-head h3 {
   margin: 0 0 2px;
   font-family: var(--font-display);
-  font-size: 1.2rem;
+  font-size: 1.25rem;
+  line-height: 1.15;
 }
 
 .tester-sub {
@@ -759,7 +782,7 @@ code {
 .tester-actions {
   display: flex;
   align-items: flex-end;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
   justify-content: flex-end;
 }
@@ -768,7 +791,7 @@ code {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 0.72rem;
+  font-size: 0.66rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -780,9 +803,9 @@ code {
   background: #fffdf8;
   color: var(--ink);
   font: inherit;
-  font-size: 0.86rem;
+  font-size: 0.8rem;
   font-weight: 600;
-  padding: 7px 10px;
+  padding: 5px 8px;
   border-radius: 10px;
   cursor: pointer;
 }
@@ -793,8 +816,8 @@ code {
   color: var(--ink);
   font: inherit;
   font-weight: 600;
-  font-size: 0.86rem;
-  padding: 8px 12px;
+  font-size: 0.8rem;
+  padding: 6px 10px;
   border-radius: 10px;
   cursor: pointer;
   white-space: nowrap;
@@ -805,15 +828,15 @@ code {
 }
 
 .chat-log {
-  height: 380px;
+  height: 210px;
   overflow-y: auto;
   background: #fffdf8;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  padding: 14px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .chat-empty {
@@ -861,14 +884,14 @@ code {
 .chip-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 14px 0;
+  gap: 6px;
+  margin: 10px 0;
 }
 
 .chip {
   font-family: var(--font-mono);
-  font-size: 0.76rem;
-  padding: 7px 11px;
+  font-size: 0.7rem;
+  padding: 5px 9px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--paper);
@@ -891,8 +914,8 @@ code {
   min-width: 0;
   font: inherit;
   font-family: var(--font-mono);
-  font-size: 0.9rem;
-  padding: 13px 14px;
+  font-size: 0.84rem;
+  padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--line);
   background: #fffdf8;
@@ -903,8 +926,8 @@ code {
   font: inherit;
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: 0.95rem;
-  padding: 0 22px;
+  font-size: 0.9rem;
+  padding: 0 18px;
   border-radius: 12px;
   border: 2px solid var(--accent-dark);
   background: var(--accent);
@@ -935,9 +958,9 @@ code {
 }
 
 .tester-status {
-  margin: 10px 0 0;
+  margin: 6px 0 0;
   font-family: var(--font-mono);
-  font-size: 0.74rem;
+  font-size: 0.7rem;
   color: var(--muted);
 }
 
@@ -1031,6 +1054,7 @@ code {
 
 @media (max-width: 960px) {
   .hero-grid,
+  .how-grid,
   .command-grid,
   .tester-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -1042,6 +1066,14 @@ code {
 
   .hero-visual {
     order: 2;
+  }
+
+  .tester-head {
+    flex-direction: column;
+  }
+
+  .tester-actions {
+    justify-content: flex-start;
   }
 
   .phone {

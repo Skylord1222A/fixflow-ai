@@ -31,14 +31,15 @@ test('GET / shows a live sms: START CTA above the fold when LINQ_SMS_NUMBER is c
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /^text\/html; charset=utf-8/);
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
-  assert.equal(response.headers.get('x-frame-options'), 'DENY');
+  assert.equal(response.headers.get('x-frame-options'), null);
   assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
 
   const csp = response.headers.get('content-security-policy');
   assert.ok(csp.includes("default-src 'self'"));
   assert.ok(csp.includes("script-src 'self'"));
   assert.ok(csp.includes("style-src 'self'"));
-  assert.ok(csp.includes("frame-ancestors 'none'"));
+  assert.ok(csp.includes("frame-ancestors 'self' https://app.merryshipmas.com"));
+  assert.ok(!csp.includes("frame-ancestors 'none'"));
 
   const html = await response.text();
   assert.match(
@@ -53,12 +54,16 @@ test('GET / shows a live sms: START CTA above the fold when LINQ_SMS_NUMBER is c
   assert.ok(!html.includes('SMS START button pending'));
   assert.ok(!html.includes('__SMS_'));
 
-  // CTA is in the hero, before the phone visual and before the page sections.
+  // CTA and live tester are in the hero, before the phone visual and later sections.
   const ctaIndex = html.indexOf('data-testid="sms-cta"');
+  const testerIndex = html.indexOf('id="tester"');
   const visualIndex = html.indexOf('class="hero-visual"');
   const howItWorksIndex = html.indexOf('id="how-it-works"');
   assert.ok(ctaIndex > 0, 'CTA should exist');
-  assert.ok(ctaIndex < visualIndex, 'CTA should come before the phone visual in the hero');
+  assert.ok(testerIndex > 0, 'web tester should exist');
+  assert.ok(ctaIndex < testerIndex, 'CTA should come before the web tester in the hero');
+  assert.ok(ctaIndex < visualIndex, 'CTA should come before the phone visual');
+  assert.ok(testerIndex < howItWorksIndex, 'web tester should be above the fold, before later sections');
   assert.ok(ctaIndex < howItWorksIndex, 'CTA should be above the fold, before later sections');
 
   // No inline scripts or inline style attributes (strict CSP compatibility).
@@ -86,8 +91,10 @@ test('GET / shows a clearly marked placeholder CTA, not a fake SMS link, when no
   assert.ok(!html.includes('__SMS_'));
 
   const ctaIndex = html.indexOf('data-testid="sms-cta"');
+  const testerIndex = html.indexOf('id="tester"');
   const visualIndex = html.indexOf('class="hero-visual"');
   assert.ok(ctaIndex > 0 && ctaIndex < visualIndex);
+  assert.ok(testerIndex > ctaIndex && testerIndex < visualIndex);
 
   // An invalid E.164 value must also fall back to the placeholder.
   const invalidServer = await withServer(t, { smsNumber: '415-555-1234' });

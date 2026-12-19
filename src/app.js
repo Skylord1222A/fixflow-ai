@@ -42,7 +42,7 @@ const PAGE_CSP = [
   "font-src 'self'",
   "base-uri 'none'",
   "form-action 'self'",
-  "frame-ancestors 'none'",
+  "frame-ancestors 'self' https://app.merryshipmas.com",
 ].join('; ');
 
 class HttpError extends Error {
@@ -58,7 +58,6 @@ function securityHeaders(extra = {}) {
   return {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
-    'X-Frame-Options': 'DENY',
     'Cross-Origin-Opener-Policy': 'same-origin',
     'Content-Security-Policy': PAGE_CSP,
     ...extra,
